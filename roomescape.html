@@ -1,0 +1,1284 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>작전명: 미드나잇 갤러리 - 괴도 방탈출 시뮬레이터</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;700;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <style>
+    * {
+      font-family: 'Noto Sans KR', sans-serif;
+      user-select: none;
+    }
+    .font-mono-code {
+      font-family: 'JetBrains Mono', monospace;
+    }
+    body {
+      background-color: #070b14;
+      color: #e2e8f0;
+      overflow-x: hidden;
+    }
+
+    /* 레이저 빔 애니메이션 */
+    @keyframes laserPulse {
+      0%, 100% { opacity: 0.85; stroke-width: 2.5; filter: drop-shadow(0 0 6px #ef4444); }
+      50% { opacity: 0.45; stroke-width: 1.5; filter: drop-shadow(0 0 2px #ef4444); }
+    }
+    .laser-beam {
+      animation: laserPulse 2s infinite ease-in-out;
+    }
+
+    /* 보석 반짝임 */
+    @keyframes gemGlow {
+      0%, 100% { filter: drop-shadow(0 0 10px rgba(251, 191, 36, 0.8)); transform: scale(1); }
+      50% { filter: drop-shadow(0 0 20px rgba(251, 191, 36, 1)); transform: scale(1.04); }
+    }
+    .gem-float {
+      transform-origin: center;
+      transform-box: fill-box;
+      animation: gemGlow 3s infinite ease-in-out;
+    }
+
+    /* 클릭 가능한 오브젝트 호버 효과 */
+    .hotspot {
+      cursor: pointer;
+      transition: filter 0.25s ease, transform 0.2s ease;
+    }
+    .hotspot:hover {
+      filter: drop-shadow(0 0 12px rgba(251, 191, 36, 0.55));
+    }
+
+    /* UV 라이트 특수 효과 */
+    .uv-glow {
+      filter: drop-shadow(0 0 8px #22d3ee) drop-shadow(0 0 16px #a855f7);
+    }
+
+    /* 모달 등장 애니메이션 */
+    @keyframes modalFadeIn {
+      from { opacity: 0; transform: scale(0.95) translateY(8px); }
+      to { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    .modal-animate {
+      animation: modalFadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    /* 오르골 음표 반짝임 효과 */
+    @keyframes notePulse {
+      0%, 100% { transform: scale(1); opacity: 0.4; }
+      50% { transform: scale(1.22); opacity: 1; color: #38bdf8; text-shadow: 0 0 12px rgba(56, 189, 248, 0.8); }
+    }
+    .note-active {
+      animation: notePulse 0.35s ease-in-out;
+    }
+
+    /* 스크롤바 커스텀 */
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between bg-[#070b14]">
+
+  <!-- ================= 시작 브리핑 오버레이 ================= -->
+  <div id="startScreen" class="fixed inset-0 z-50 flex items-center justify-center bg-[#050811]/95 backdrop-blur-md p-4">
+    <div class="max-w-xl w-full bg-slate-900/90 border border-amber-500/30 rounded-2xl p-6 sm:p-8 shadow-2xl text-center relative overflow-hidden">
+      <div class="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-transparent via-amber-400 to-transparent"></div>
+      
+      <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs font-bold tracking-widest uppercase mb-4">
+        <span>🎩 PHANTOM THIEF HEIST SIMULATOR</span>
+      </div>
+      
+      <h1 class="text-2xl sm:text-4xl font-black text-white tracking-tight mb-2">
+        작전명: <span class="text-amber-400">미드나잇 갤러리</span>
+      </h1>
+      <p class="text-slate-400 text-sm sm:text-base mb-6 leading-relaxed">
+        자정 12시, 삼엄한 경비를 뚫고 왕립 비밀 미술관 전시실에 잠입했다.<br/>
+        목표는 중앙 특수 진열장에 보관된 전설의 보석 <strong class="text-amber-300">「태양의 눈물」</strong>.<br/>
+        경찰 특공대가 도착하기 전 <strong class="text-rose-400">15분</strong> 안에 모든 보안 장치를 해제하고 탈출하라!
+      </p>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-left bg-slate-950/70 p-4 rounded-xl border border-slate-800 mb-6 text-xs sm:text-sm">
+        <div class="flex items-start gap-2.5">
+          <span class="text-amber-400 text-lg">🔍</span>
+          <div>
+            <p class="font-bold text-slate-200">단서 탐색</p>
+            <p class="text-slate-400 text-xs mt-0.5">전시실 내 액자, 시계, 책상을 클릭해 단서를 조사하세요.</p>
+          </div>
+        </div>
+        <div class="flex items-start gap-2.5">
+          <span class="text-cyan-400 text-lg">🔦</span>
+          <div>
+            <p class="font-bold text-slate-200">도구 활용</p>
+            <p class="text-slate-400 text-xs mt-0.5">획득한 장비를 선택한 상태로 사물을 조사하면 숨겨진 흔적이 드러납니다.</p>
+          </div>
+        </div>
+        <div class="flex items-start gap-2.5">
+          <span class="text-rose-400 text-lg">🔐</span>
+          <div>
+            <p class="font-bold text-slate-200">보안 해제</p>
+            <p class="text-slate-400 text-xs mt-0.5">레이저 그리드와 최종 진열장 잠금을 풀고 보물을 회수하세요.</p>
+          </div>
+        </div>
+      </div>
+
+      <button onclick="startGame()" class="w-full py-3.5 px-6 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-slate-950 font-black text-base sm:text-lg shadow-lg shadow-amber-500/25 transition transform active:scale-98 cursor-pointer">
+        잠입 작전 개시 (START HEIST)
+      </button>
+    </div>
+  </div>
+
+  <!-- ================= 엔딩 / 게임오버 오버레이 ================= -->
+  <div id="endScreen" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-[#050811]/95 backdrop-blur-md p-4">
+    <div class="max-w-lg w-full bg-slate-900 border border-amber-500/40 rounded-2xl p-6 sm:p-8 shadow-2xl text-center modal-animate">
+      <div id="endBadge" class="inline-block px-3 py-1 rounded-full text-xs font-bold tracking-widest uppercase mb-3"></div>
+      <h2 id="endTitle" class="text-2xl sm:text-3xl font-black text-white mb-2"></h2>
+      <p id="endDesc" class="text-slate-300 text-sm sm:text-base mb-6 leading-relaxed"></p>
+
+      <div id="resultStats" class="bg-slate-950/80 border border-slate-800 rounded-xl p-4 mb-6 grid grid-cols-3 gap-2 text-center">
+        <div>
+          <p class="text-xs text-slate-400">소요 시간</p>
+          <p id="statTime" class="text-lg font-bold text-amber-400 font-mono-code mt-1">--:--</p>
+        </div>
+        <div>
+          <p class="text-xs text-slate-400">힌트 사용</p>
+          <p id="statHints" class="text-lg font-bold text-cyan-400 font-mono-code mt-1">0회</p>
+        </div>
+        <div>
+          <p class="text-xs text-slate-400">괴도 등급</p>
+          <p id="statRank" class="text-2xl font-black text-emerald-400 mt-0.5">S</p>
+        </div>
+      </div>
+
+      <button onclick="resetGame()" class="w-full py-3 px-6 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-base transition cursor-pointer">
+        새로운 작전 다시 시작하기
+      </button>
+    </div>
+  </div>
+
+  <!-- ================= 상단 HUD 헤더 ================= -->
+  <header class="w-full bg-slate-900/90 border-b border-slate-800 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 z-20">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 rounded-lg bg-amber-500/15 border border-amber-500/40 flex items-center justify-center text-amber-400 text-lg font-bold">
+        🎩
+      </div>
+      <div>
+        <div class="flex items-center gap-2">
+          <h1 class="text-sm sm:text-base font-bold text-white tracking-tight">작전명: 미드나잇 갤러리</h1>
+          <span id="laserStatusBadge" class="px-2 py-0.5 text-[10px] font-bold rounded bg-rose-500/20 text-rose-400 border border-rose-500/30">
+            ● 보안망 2중 활성
+          </span>
+        </div>
+        <p class="text-[11px] text-slate-400 hidden sm:block">목표: 적외선·음향 보안 해제 후 「태양의 눈물」 회수</p>
+      </div>
+    </div>
+
+    <!-- 타이머 & 컨트롤 버튼 -->
+    <div class="flex items-center gap-2 sm:gap-3">
+      <!-- 경찰 도착 카운트다운 -->
+      <div class="flex items-center gap-2 bg-slate-950 border border-slate-800 px-3 py-1.5 rounded-xl">
+        <span class="text-xs text-slate-400 hidden md:inline">경찰 도착까지</span>
+        <span class="text-rose-500 text-xs">🚨</span>
+        <span id="timerDisplay" class="font-mono-code text-base sm:text-lg font-bold text-amber-400 tracking-wider">15:00</span>
+      </div>
+
+      <!-- 힌트 버튼 -->
+      <button onclick="openHintModal()" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-300 text-xs sm:text-sm font-bold transition cursor-pointer">
+        <span>💡</span>
+        <span>힌트 (<span id="hintCountDisplay">0</span>)</span>
+      </button>
+
+      <!-- 사운드 토글 -->
+      <button id="soundToggleBtn" onclick="toggleSound()" title="효과음 켜기/끄기" class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm transition cursor-pointer">
+        🔊
+      </button>
+    </div>
+  </header>
+
+  <!-- ================= 메인 게임 스테이지 ================= -->
+  <main class="flex-1 flex flex-col lg:flex-row items-center justify-center max-w-7xl w-full mx-auto p-3 sm:p-4 gap-4">
+    
+    <!-- 좌측/중앙: 인터랙티브 미술관 룸 캔버스 (SVG) -->
+    <div class="w-full lg:w-3/4 flex flex-col gap-3">
+      <div class="relative w-full aspect-[16/9] bg-[#0b101d] rounded-2xl border border-slate-800 shadow-2xl overflow-hidden">
+        
+        <!-- UV 모드 활성 표시 배너 -->
+        <div id="uvActiveBanner" class="hidden absolute top-3 left-3 z-10 px-3 py-1 rounded-full bg-cyan-950/90 border border-cyan-400/60 text-cyan-300 text-xs font-bold flex items-center gap-1.5 shadow-lg">
+          <span class="w-2 h-2 rounded-full bg-cyan-400 animate-ping"></span>
+          UV 블랙라이트 조사 모드 활성 (사물을 클릭해 숨겨진 흔적을 찾으세요)
+        </div>
+
+        <!-- 진행도 표시 -->
+        <div class="absolute top-3 right-3 z-10 bg-slate-950/80 border border-slate-800 px-3 py-1 rounded-full text-[11px] text-slate-300 flex items-center gap-2">
+          <span>작전 진행률</span>
+          <div class="w-16 h-1.5 bg-slate-800 rounded-full overflow-hidden">
+            <div id="progressBar" class="h-full bg-amber-400 transition-all duration-500" style="width: 10%;"></div>
+          </div>
+          <span id="progressText" class="font-mono-code text-amber-400 font-bold">10%</span>
+        </div>
+
+        <!-- 미술관 내부 인터랙티브 SVG 씬 -->
+        <svg id="roomSvg" viewBox="0 0 1000 562" class="w-full h-full block">
+          <defs>
+            <!-- 배경 그라데이션 -->
+            <linearGradient id="wallGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#0f172a" />
+              <stop offset="100%" stop-color="#1e293b" />
+            </linearGradient>
+            <linearGradient id="floorGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#090d16" />
+              <stop offset="100%" stop-color="#111827" />
+            </linearGradient>
+            <radialGradient id="spotLight" cx="50%" cy="20%" r="60%">
+              <stop offset="0%" stop-color="rgba(251, 191, 36, 0.14)" />
+              <stop offset="100%" stop-color="rgba(15, 23, 42, 0)" />
+            </radialGradient>
+            <linearGradient id="goldFrame" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#fcd34d" />
+              <stop offset="50%" stop-color="#b45309" />
+              <stop offset="100%" stop-color="#f59e0b" />
+            </linearGradient>
+            <linearGradient id="glassGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="rgba(186, 230, 253, 0.25)" />
+              <stop offset="50%" stop-color="rgba(255, 255, 255, 0.05)" />
+              <stop offset="100%" stop-color="rgba(56, 189, 248, 0.2)" />
+            </linearGradient>
+          </defs>
+
+          <!-- 벽면 & 바닥 원근 구조 -->
+          <rect x="0" y="0" width="1000" height="410" fill="url(#wallGrad)" />
+          <polygon points="0,410 1000,410 1000,562 0,562" fill="url(#floorGrad)" />
+          <!-- 바닥 타일 라인 -->
+          <g stroke="#1e293b" stroke-width="1" opacity="0.6">
+            <line x1="0" y1="445" x2="1000" y2="445" />
+            <line x1="0" y1="490" x2="1000" y2="490" />
+            <line x1="0" y1="540" x2="1000" y2="540" />
+            <line x1="200" y1="410" x2="80" y2="562" />
+            <line x1="350" y1="410" x2="290" y2="562" />
+            <line x1="500" y1="410" x2="500" y2="562" />
+            <line x1="650" y1="410" x2="710" y2="562" />
+            <line x1="800" y1="410" x2="920" y2="562" />
+          </g>
+          <!-- 천장 스포트라이트 효과 -->
+          <rect x="0" y="0" width="1000" height="562" fill="url(#spotLight)" />
+
+          <!-- 천장 보안 카메라 (장식) -->
+          <g transform="translate(880, 45)">
+            <rect x="0" y="0" width="12" height="25" fill="#334155" />
+            <rect x="-25" y="20" width="38" height="16" rx="4" transform="rotate(20)" fill="#475569" />
+            <circle cx="-22" cy="22" r="3" fill="#ef4444" class="animate-pulse" />
+          </g>
+
+          <!-- ================= 1. 좌측: 고풍스러운 괘종시계 (Grandfather Clock) ================= -->
+          <g id="objClock" class="hotspot" onclick="inspectObject('clock')">
+            <!-- 시계 본체 -->
+            <rect x="65" y="135" width="90" height="285" rx="8" fill="#291d18" stroke="#451a03" stroke-width="3" />
+            <rect x="75" y="145" width="70" height="265" rx="4" fill="#3b261d" />
+            <!-- 시계 상단 아치 -->
+            <circle cx="110" cy="145" r="45" fill="#291d18" stroke="#451a03" stroke-width="3" />
+            <!-- 시계 문자판 -->
+            <circle cx="110" cy="155" r="32" fill="#fef3c7" stroke="#b45309" stroke-width="3" />
+            <!-- 시계 눈금 -->
+            <text x="110" y="133" font-size="9" font-weight="bold" fill="#451a03" text-anchor="middle">12</text>
+            <text x="134" y="158" font-size="9" font-weight="bold" fill="#451a03" text-anchor="middle">3</text>
+            <text x="110" y="182" font-size="9" font-weight="bold" fill="#451a03" text-anchor="middle">6</text>
+            <text x="86" y="158" font-size="9" font-weight="bold" fill="#451a03" text-anchor="middle">9</text>
+            <!-- 시침 & 분침 (3시 45분 -> 3, 9 가리킴) -->
+            <line x1="110" y1="155" x2="127" y2="155" stroke="#1e293b" stroke-width="3" stroke-linecap="round" />
+            <line x1="110" y1="155" x2="88" y2="155" stroke="#b91c1c" stroke-width="2" stroke-linecap="round" />
+            <circle cx="110" cy="155" r="3" fill="#b45309" />
+            <!-- 진자 유리창 -->
+            <rect x="88" y="210" width="44" height="140" rx="4" fill="#0f172a" stroke="#78350f" stroke-width="2" />
+            <line x1="110" y1="215" x2="118" y2="320" stroke="#fbbf24" stroke-width="2" />
+            <circle cx="118" cy="320" r="11" fill="#f59e0b" />
+            <!-- 라벨 -->
+            <rect x="72" y="425" width="76" height="20" rx="10" fill="rgba(15,23,42,0.85)" stroke="#475569" />
+            <text x="110" y="438" font-size="10" fill="#cbd5e1" text-anchor="middle">고풍스러운 시계</text>
+          </g>
+
+          <!-- ================= 2. 좌중단: 명화 액자 (Oil Painting) ================= -->
+          <g id="objPainting" class="hotspot" onclick="inspectObject('painting')">
+            <!-- 액자 그림자 -->
+            <rect x="208" y="98" width="190" height="145" rx="6" fill="rgba(0,0,0,0.5)" />
+            <!-- 황금 프레임 -->
+            <rect x="202" y="92" width="190" height="145" rx="6" fill="url(#goldFrame)" stroke="#78350f" stroke-width="2" />
+            <!-- 캔버스 배경 (밤하늘과 별 그림) -->
+            <rect x="216" y="106" width="162" height="117" fill="#172554" />
+            <!-- 그림 속 추상 아트 (달과 산, 별) -->
+            <circle cx="255" cy="138" r="16" fill="#fef08a" opacity="0.9" />
+            <polygon points="216,223 265,165 315,223" fill="#1e3a8a" />
+            <polygon points="275,223 330,152 378,223" fill="#1e40af" />
+            <circle cx="310" cy="130" r="2.5" fill="#fde047" />
+            <circle cx="345" cy="122" r="3" fill="#fde047" />
+            <circle cx="332" cy="142" r="2" fill="#fde047" />
+
+            <!-- UV 라이트 비출 때 나타나는 숨겨진 형광 암호 -->
+            <g id="paintingUvSecret" class="opacity-0 transition-opacity duration-300">
+              <rect x="216" y="106" width="162" height="117" fill="rgba(34, 211, 238, 0.12)" />
+              <text x="297" y="152" font-size="14" font-weight="bold" fill="#22d3ee" text-anchor="middle" class="font-mono-code uv-glow">LASER KEY</text>
+              <text x="297" y="182" font-size="22" font-weight="bold" fill="#e879f9" text-anchor="middle" class="font-mono-code uv-glow">7 - 4 - 1 - 9</text>
+            </g>
+
+            <!-- 명패 -->
+            <rect x="252" y="244" width="90" height="20" rx="10" fill="rgba(15,23,42,0.85)" stroke="#475569" />
+            <text x="297" y="257" font-size="10" fill="#cbd5e1" text-anchor="middle">명화 「별의 밤」</text>
+          </g>
+
+          <!-- ================= 3. 우중단: 큐레이터의 책상 (Curator's Desk) ================= -->
+          <g id="objDesk" class="hotspot" onclick="inspectObject('desk')">
+            <!-- 책상 다리 & 몸체 -->
+            <rect x="635" y="315" width="210" height="115" rx="4" fill="#3f2315" stroke="#27140b" stroke-width="2" />
+            <!-- 책상 상판 -->
+            <rect x="625" y="305" width="230" height="14" rx="4" fill="#5c3420" />
+            <!-- 왼쪽 잠긴 서랍 -->
+            <rect x="647" y="332" width="85" height="36" rx="3" fill="#4a2a1a" stroke="#27140b" stroke-width="1.5" />
+            <circle id="drawerLockDot" cx="689" cy="350" r="4" fill="#ef4444" />
+            <!-- 오른쪽 일반 서랍 -->
+            <rect x="748" y="332" width="85" height="36" rx="3" fill="#4a2a1a" stroke="#27140b" stroke-width="1.5" />
+            <circle cx="790" cy="350" r="3" fill="#fbbf24" />
+            <!-- 책상 위 서류 & 스탠드 조명 -->
+            <rect x="665" y="297" width="42" height="8" rx="1" fill="#f8fafc" transform="rotate(-4 665 297)" />
+            <!-- 스탠드 램프 -->
+            <path d="M805,305 L805,270 L785,258" stroke="#94a3b8" stroke-width="3" fill="none" />
+            <polygon points="773,262 795,250 798,266" fill="#fbbf24" />
+            <!-- 라벨 -->
+            <rect x="692" y="438" width="96" height="20" rx="10" fill="rgba(15,23,42,0.85)" stroke="#475569" />
+            <text x="740" y="451" font-size="10" fill="#cbd5e1" text-anchor="middle">큐레이터의 책상</text>
+          </g>
+
+          <!-- ================= 4. 우측 벽면: 레이저 보안 제어 패널 (Laser Control Panel) ================= -->
+          <g id="objPanel" class="hotspot" onclick="inspectObject('panel')">
+            <rect x="885" y="185" width="66" height="90" rx="6" fill="#1e293b" stroke="#475569" stroke-width="2" />
+            <!-- 상태 LED 스크린 -->
+            <rect x="895" y="196" width="46" height="22" rx="3" fill="#090d16" />
+            <text id="panelScreenText" x="918" y="211" font-size="9" font-weight="bold" fill="#ef4444" text-anchor="middle" class="font-mono-code">LOCK</text>
+            <!-- 키패드 버튼 도트 -->
+            <g fill="#64748b">
+              <rect x="898" y="226" width="10" height="8" rx="1.5" />
+              <rect x="913" y="226" width="10" height="8" rx="1.5" />
+              <rect x="928" y="226" width="10" height="8" rx="1.5" />
+              <rect x="898" y="238" width="10" height="8" rx="1.5" />
+              <rect x="913" y="238" width="10" height="8" rx="1.5" />
+              <rect x="928" y="238" width="10" height="8" rx="1.5" />
+              <rect x="898" y="250" width="10" height="8" rx="1.5" />
+              <rect x="913" y="250" width="10" height="8" rx="1.5" />
+              <rect x="928" y="250" width="10" height="8" rx="1.5" />
+            </g>
+            <!-- 라벨 -->
+            <rect x="875" y="282" width="86" height="20" rx="10" fill="rgba(15,23,42,0.85)" stroke="#475569" />
+            <text x="918" y="295" font-size="10" fill="#cbd5e1" text-anchor="middle">레이저 제어 패널</text>
+          </g>
+
+          <!-- ================= 4-2. 좌하단 스탠드: 골동품 오르골 (Antique Music Box) ================= -->
+          <g id="objMusicBox" class="hotspot" onclick="inspectObject('musicbox')">
+            <!-- 대리석 소형 받침대 -->
+            <rect x="235" y="345" width="90" height="95" rx="4" fill="#1e293b" stroke="#334155" stroke-width="2" />
+            <rect x="228" y="338" width="104" height="10" rx="3" fill="#475569" />
+            <!-- 오르골 본체 -->
+            <rect x="252" y="310" width="56" height="28" rx="4" fill="#78350f" stroke="#fbbf24" stroke-width="1.5" />
+            <!-- 열린 뚜껑 & 유리창 -->
+            <polygon points="252,310 262,286 314,286 308,310" fill="#451a03" stroke="#d97706" stroke-width="1.5" />
+            <!-- 황동 실린더 & 음표 아이콘 -->
+            <rect x="266" y="302" width="28" height="7" rx="2" fill="#fcd34d" />
+            <text x="280" y="278" font-size="14" fill="#38bdf8" text-anchor="middle" class="animate-bounce">♪</text>
+            <!-- 상태 LED 표시등 -->
+            <circle id="musicBoxLed" cx="280" cy="324" r="4" fill="#ef4444" />
+            <!-- 라벨 -->
+            <rect x="232" y="446" width="96" height="20" rx="10" fill="rgba(15,23,42,0.85)" stroke="#38bdf8" stroke-width="1" />
+            <text x="280" y="459" font-size="10" fill="#7dd3fc" text-anchor="middle">골동품 오르골</text>
+          </g>
+
+          <!-- ================= 5. 중앙: 특수 유리 진열장 & 「태양의 눈물」 ================= -->
+          <g id="objVault" class="hotspot" onclick="inspectObject('vault')">
+            <!-- 대리석 받침대 -->
+            <rect x="435" y="335" width="130" height="145" rx="4" fill="#1e293b" stroke="#334155" stroke-width="2" />
+            <rect x="425" y="325" width="150" height="14" rx="3" fill="#334155" />
+            <!-- 2중 보안 상태 LED 표시등 (좌: 레이저 / 우: 오르골 음향) -->
+            <circle id="vaultLedLaser" cx="458" cy="377" r="5" fill="#ef4444" />
+            <circle id="vaultLedMusic" cx="542" cy="377" r="5" fill="#ef4444" />
+            <!-- 디지털 다이얼 잠금 표시 -->
+            <rect x="470" y="365" width="60" height="24" rx="4" fill="#090d16" stroke="#fbbf24" stroke-width="1" />
+            <text id="vaultStatusText" x="500" y="381" font-size="10" font-weight="bold" fill="#fbbf24" text-anchor="middle" class="font-mono-code">VAULT</text>
+          <!-- ================= 레이저 & 음향 보안 그리드 (중앙 진열장 보호) ================= -->
+          <g id="laserGrid" pointer-events="none">
+            <line x1="410" y1="210" x2="590" y2="340" stroke="#ef4444" class="laser-beam" />
+            <line x1="590" y1="210" x2="410" y2="340" stroke="#ef4444" class="laser-beam" />
+            <line x1="405" y1="260" x2="595" y2="260" stroke="#ef4444" class="laser-beam" />
+            <line x1="405" y1="305" x2="595" y2="305" stroke="#ef4444" class="laser-beam" />
+          </g>
+          <g id="acousticGrid" pointer-events="none">
+            <rect x="430" y="222" width="140" height="106" rx="8" fill="none" stroke="#38bdf8" stroke-width="2" stroke-dasharray="6 4" opacity="0.85" />
+          </g>
+
+            <!-- 방탄 유리 커버 -->
+            <rect id="glassCover" x="445" y="235" width="110" height="90" rx="4" fill="url(#glassGrad)" stroke="#38bdf8" stroke-width="1.5" />
+            <!-- 목표 보석 「태양의 눈물」 -->
+            <g id="targetDiamond" class="gem-float">
+              <polygon points="500,256 518,274 500,304 482,274" fill="#fbbf24" stroke="#fef08a" stroke-width="1.5" />
+              <polygon points="500,256 509,274 500,304 491,274" fill="#f59e0b" opacity="0.7" />
+              <line x1="482" y1="274" x2="518" y2="274" stroke="#fef9c3" stroke-width="1" />
+            </g>
+            <!-- 유리 반사광 -->
+            <line x1="455" y1="245" x2="475" y2="315" stroke="rgba(255,255,255,0.25)" stroke-width="3" stroke-linecap="round" />
+
+            <!-- 라벨 -->
+            <rect x="440" y="488" width="120" height="22" rx="11" fill="rgba(15,23,42,0.9)" stroke="#fbbf24" stroke-width="1" />
+            <text x="500" y="503" font-size="10.5" font-weight="bold" fill="#fbbf24" text-anchor="middle">중앙 진열장 (목표물)</text>
+          </g>
+
+          <!-- ================= 비상 탈출구 문 (좌측 안쪽 복도 표지판) ================= -->
+          <g id="objExit" class="hotspot" onclick="inspectObject('exit')">
+            <rect x="425" y="42" width="150" height="32" rx="6" fill="#064e3b" stroke="#10b981" stroke-width="1.5" />
+            <text x="500" y="62" font-size="12" font-weight="bold" fill="#34d399" text-anchor="middle" tracking-wider">EXIT ➔ 비상 탈출구</text>
+          </g>
+        </svg>
+      </div>
+
+      <!-- 하단 괴도 내레이션 / 로그 창 -->
+      <div class="bg-slate-900/95 border border-slate-800 rounded-2xl p-3.5 sm:p-4 flex items-start gap-3 shadow-lg">
+        <div class="w-10 h-10 rounded-full bg-amber-500/20 border border-amber-400/50 flex items-center justify-center text-xl shrink-0">
+          🕵️‍♂️
+        </div>
+        <div class="flex-1 min-w-0">
+          <div class="flex items-center justify-between mb-1">
+            <span class="text-xs font-bold text-amber-400 tracking-wide">괴도 팬텀 (PHANTOM)</span>
+            <span class="text-[11px] text-slate-500">실시간 작전 로그</span>
+          </div>
+          <p id="narrationText" class="text-slate-200 text-xs sm:text-sm leading-relaxed">
+            "전시실에 무사히 잠입했다. 중앙 진열장의 「태양의 눈물」은 붉은 레이저망으로 보호되고 있군. 먼저 주변 사물들을 조사해 단서를 모아보자."
+          </p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 우측: 인벤토리 & 단서 수첩 패널 -->
+    <aside class="w-full lg:w-1/4 flex flex-col gap-3 self-stretch">
+      
+      <!-- 1. 인벤토리 (장비함) -->
+      <div class="bg-slate-900/95 border border-slate-800 rounded-2xl p-4 flex-1 flex flex-col">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-sm font-bold text-white flex items-center gap-1.5">
+            <span>🎒</span> 괴도 장비 인벤토리
+          </h2>
+          <span class="text-[11px] text-slate-400">클릭하여 장착/해제</span>
+        </div>
+
+        <div id="inventoryGrid" class="grid grid-cols-2 lg:grid-cols-1 gap-2.5">
+          <!-- 아이템 슬롯들이 JS로 렌더링됨 -->
+        </div>
+
+        <div id="selectedItemBanner" class="mt-3 p-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-400">
+          장착된 도구 없음 (맨손 조사)
+        </div>
+      </div>
+
+      <!-- 2. 수집한 단서 수첩 -->
+      <div class="bg-slate-900/95 border border-slate-800 rounded-2xl p-4 flex-1 flex flex-col max-h-72 lg:max-h-none">
+        <h2 class="text-sm font-bold text-white flex items-center gap-1.5 mb-2.5">
+          <span>📓</span> 암호 해독 수첩
+        </h2>
+        <div id="clueList" class="space-y-2 overflow-y-auto pr-1 text-xs">
+          <div class="p-2.5 rounded-lg bg-slate-950/70 border border-slate-800/80 text-slate-400">
+            • 아직 수집된 핵심 단서가 없습니다. 전시실의 시계, 명화, 책상을 클릭해 조사하세요.
+          </div>
+        </div>
+      </div>
+
+    </aside>
+  </main>
+
+  <!-- ================= 인터랙티브 퍼즐 / 조사 모달 ================= -->
+  <div id="modalOverlay" class="hidden fixed inset-0 z-40 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div id="modalBox" class="max-w-md w-full bg-slate-900 border border-slate-700 rounded-2xl p-5 sm:p-6 shadow-2xl modal-animate relative">
+      <button onclick="closeModal()" class="absolute top-4 right-4 w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center text-sm cursor-pointer">
+        ✕
+      </button>
+      <div id="modalHeader" class="mb-4">
+        <span id="modalTag" class="text-[11px] font-bold uppercase tracking-wider text-amber-400"></span>
+        <h3 id="modalTitle" class="text-lg sm:text-xl font-bold text-white mt-0.5"></h3>
+      </div>
+      <div id="modalBody" class="text-sm text-slate-300 space-y-4"></div>
+    </div>
+  </div>
+
+  <!-- ================= 자바스크립트 게임 엔진 ================= -->
+  <script>
+    // ---------------- 사운드 시스템 (Web Audio API) ----------------
+    let audioCtx = null;
+    let isMuted = false;
+
+    function initAudio() {
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+    }
+
+    function playTone(freq, type = 'sine', duration = 0.12, vol = 0.1) {
+      if (isMuted) return;
+      try {
+        initAudio();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+        gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + duration);
+      } catch (e) {}
+    }
+
+    const sfx = {
+      click: () => playTone(520, 'sine', 0.08, 0.08),
+      keypad: () => playTone(740, 'triangle', 0.07, 0.09),
+      error: () => {
+        playTone(180, 'sawtooth', 0.18, 0.12);
+        setTimeout(() => playTone(140, 'sawtooth', 0.22, 0.12), 120);
+      },
+      success: () => {
+        playTone(523.25, 'sine', 0.12, 0.12);
+        setTimeout(() => playTone(659.25, 'sine', 0.12, 0.12), 100);
+        setTimeout(() => playTone(783.99, 'sine', 0.25, 0.14), 200);
+      },
+      item: () => {
+        playTone(600, 'triangle', 0.1, 0.1);
+        setTimeout(() => playTone(900, 'triangle', 0.18, 0.1), 90);
+      },
+      laserOff: () => {
+        playTone(880, 'sawtooth', 0.15, 0.1);
+        setTimeout(() => playTone(440, 'sawtooth', 0.2, 0.1), 120);
+        setTimeout(() => playTone(220, 'sine', 0.35, 0.12), 250);
+      },
+      // 오르골 '반짝반짝 작은 별' 두 번째 소절: '아름답게 빛나네' (파-파-미-미-레-레-도 / F4-F4-E4-E4-D4-D4-C4)
+      musicBoxMelody: () => {
+        const notes = [
+          { f: 349.23, d: 0.32, t: 0, idx: 0 },     // 파 (아)
+          { f: 349.23, d: 0.32, t: 380, idx: 1 },   // 파 (름)
+          { f: 329.63, d: 0.32, t: 760, idx: 2 },   // 미 (답)
+          { f: 329.63, d: 0.32, t: 1140, idx: 3 },  // 미 (게)
+          { f: 293.66, d: 0.32, t: 1620, idx: 4 },  // 레 (빛)
+          { f: 293.66, d: 0.32, t: 2000, idx: 5 },  // 레 (나)
+          { f: 261.63, d: 0.65, t: 2380, idx: 6 }   // 도 (네)
+        ];
+        notes.forEach(n => {
+          setTimeout(() => {
+            playTone(n.f, 'sine', n.d, 0.14);
+            const noteEl = document.getElementById(`mbNote_${n.idx}`);
+            if (noteEl) {
+              noteEl.classList.remove('note-active');
+              void noteEl.offsetWidth;
+              noteEl.classList.add('note-active');
+            }
+          }, n.t);
+        });
+      }
+    };
+
+    function toggleSound() {
+      isMuted = !isMuted;
+      document.getElementById('soundToggleBtn').textContent = isMuted ? '🔇' : '🔊';
+      if (!isMuted) sfx.click();
+    }
+
+    // ---------------- 게임 상태 관리 ----------------
+    const state = {
+      started: false,
+      timeLeft: 15 * 60, // 15분 (900초)
+      timerInterval: null,
+      hintsUsed: 0,
+      selectedItem: null,
+      inventory: [
+        {
+          id: 'gloves',
+          name: '괴도 전용 특수 장갑',
+          icon: '🧤',
+          desc: '지문을 남기지 않고 정밀 기계를 다룰 수 있는 기본 장비.'
+        }
+      ],
+      clues: [],
+      puzzles: {
+        clockInspected: false,
+        deskDrawerUnlocked: false, // 정답: 393
+        paintingUvRevealed: false, // UV 라이트: 7419
+        laserDeactivated: false,   // 1차 보안(적외선 레이저): 7419
+        musicBoxSolved: false,     // 2차 보안(오르골 음향 잠금): 4433
+        vaultOpened: false,        // 최종 금고: 1852
+        gemStolen: false
+      }
+    };
+
+    // ---------------- 타이머 및 진행률 업데이트 ----------------
+    function startGame() {
+      initAudio();
+      sfx.success();
+      document.getElementById('startScreen').classList.add('hidden');
+      state.started = true;
+      renderInventory();
+      updateProgress();
+
+      state.timerInterval = setInterval(() => {
+        if (state.timeLeft <= 0) {
+          clearInterval(state.timerInterval);
+          triggerEndGame(false);
+          return;
+        }
+        state.timeLeft--;
+        updateTimerUI();
+      }, 1000);
+    }
+
+    function updateTimerUI() {
+      const m = String(Math.floor(state.timeLeft / 60)).padStart(2, '0');
+      const s = String(state.timeLeft % 60).padStart(2, '0');
+      const el = document.getElementById('timerDisplay');
+      el.textContent = `${m}:${s}`;
+      if (state.timeLeft <= 120) {
+        el.classList.remove('text-amber-400');
+        el.classList.add('text-rose-500', 'animate-pulse');
+      }
+    }
+
+    function updateProgress() {
+      let score = 10;
+      if (state.puzzles.clockInspected) score += 10;
+      if (state.puzzles.deskDrawerUnlocked) score += 15;
+      if (state.puzzles.paintingUvRevealed) score += 15;
+      if (state.puzzles.laserDeactivated) score += 15;
+      if (state.puzzles.musicBoxSolved) score += 15;
+      if (state.puzzles.vaultOpened) score += 10;
+      if (state.puzzles.gemStolen) score += 10;
+
+      document.getElementById('progressBar').style.width = `${score}%`;
+      document.getElementById('progressText').textContent = `${score}%`;
+    }
+
+    function updateSecurityStatusBadge() {
+      const badge = document.getElementById('laserStatusBadge');
+      const l = state.puzzles.laserDeactivated;
+      const m = state.puzzles.musicBoxSolved;
+      if (l && m) {
+        badge.textContent = '● 모든 외곽 보안 해제됨';
+        badge.className = 'px-2 py-0.5 text-[10px] font-bold rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30';
+      } else if (l || m) {
+        badge.textContent = '● 보안망 1/2 해제 완료';
+        badge.className = 'px-2 py-0.5 text-[10px] font-bold rounded bg-amber-500/20 text-amber-300 border border-amber-500/30';
+      }
+    }
+
+    function selectItem(id) {
+      sfx.click();
+      if (state.selectedItem === id) {
+        state.selectedItem = null;
+      } else {
+        state.selectedItem = id;
+        if (id === 'uv_light') {
+          setNarration("UV 블랙라이트를 켰다. 푸른 자외선 불빛 아래 숨겨진 형광 잉크가 보일 것이다.");
+        }
+      }
+      renderInventory();
+    }
+
+    // ---------------- UI 헬퍼 함수 (내레이션, 인벤토리, 단서) ----------------
+    function setNarration(text) {
+      document.getElementById('narrationText').textContent = `"${text}"`;
+    }
+
+    function addItem(item) {
+      if (state.inventory.some(i => i.id === item.id)) return;
+      sfx.item();
+      state.inventory.push(item);
+      renderInventory();
+    }
+
+    function renderInventory() {
+      const grid = document.getElementById('inventoryGrid');
+      const banner = document.getElementById('selectedItemBanner');
+      const uvBanner = document.getElementById('uvActiveBanner');
+
+      grid.innerHTML = state.inventory.map(item => {
+        const isSelected = state.selectedItem === item.id;
+        return `
+          <button onclick="selectItem('${item.id}')" class="w-full text-left p-2.5 rounded-xl border transition flex items-center gap-2.5 cursor-pointer ${
+            isSelected
+              ? 'bg-cyan-500/20 border-cyan-400 text-white shadow-md shadow-cyan-500/10'
+              : 'bg-slate-950/80 border-slate-800 hover:border-slate-600 text-slate-300'
+          }">
+            <span class="text-xl shrink-0">${item.icon}</span>
+            <div class="min-w-0 flex-1">
+              <p class="text-xs font-bold truncate">${item.name}</p>
+              <p class="text-[10px] text-slate-400 truncate">${item.desc}</p>
+            </div>
+          </button>
+        `;
+      }).join('');
+
+      if (state.selectedItem) {
+        const found = state.inventory.find(i => i.id === state.selectedItem);
+        banner.innerHTML = `<span class="text-cyan-300 font-bold">장착 중:</span> ${found.icon} ${found.name}`;
+        if (state.selectedItem === 'uv_light') {
+          uvBanner.classList.remove('hidden');
+        } else {
+          uvBanner.classList.add('hidden');
+        }
+      } else {
+        banner.textContent = '장착된 도구 없음 (맨손 조사)';
+        uvBanner.classList.add('hidden');
+      }
+    }
+
+    function addClue(title, detail) {
+      if (state.clues.some(c => c.title === title)) return;
+      state.clues.push({ title, detail });
+      const list = document.getElementById('clueList');
+      list.innerHTML = state.clues.map(c => `
+        <div class="p-2.5 rounded-lg bg-slate-950/90 border border-slate-800 space-y-1">
+          <p class="font-bold text-amber-300 text-xs">${c.title}</p>
+          <p class="text-slate-300 text-[11px] leading-relaxed">${c.detail}</p>
+        </div>
+      `).join('');
+    }
+
+    // ---------------- 오브젝트 상호작용 로직 ----------------
+    function inspectObject(objId) {
+      sfx.click();
+
+      // 1. 고풍스러운 괘종시계
+      if (objId === 'clock') {
+        state.puzzles.clockInspected = true;
+        updateProgress();
+        addClue('🕰️ 괘종시계의 멈춘 시각', '시침은 숫자 [3], 분침은 숫자 [9]에 고정되어 있다. 하단 명판에 "시간은 열쇠의 첫 두 자리"라고 적혀 있다.');
+        setNarration("시계가 3시 45분에서 멈춰 있군. 시침은 3, 분침은 9를 가리키고 있어.");
+        openModal(
+          'OBJECT INSPECTION',
+          '고풍스러운 괘종시계',
+          `
+          <div class="bg-slate-950 p-4 rounded-xl border border-slate-800 text-center">
+            <div class="text-4xl mb-2">🕰️</div>
+            <p class="font-bold text-amber-300 text-base">시침: 3  /  분침: 9</p>
+            <p class="text-xs text-slate-400 mt-1">(3시 45분 위치에서 태엽이 정지되어 있다)</p>
+          </div>
+          <p class="leading-relaxed">시계 유리창 아래 작은 황동 명판이 붙어 있습니다:</p>
+          <blockquote class="p-3 rounded-lg bg-amber-500/10 border-l-4 border-amber-400 text-amber-200 text-xs italic">
+            "멈춰버린 시간의 두 바늘(시침 ➔ 분침)은 서랍을 여는 첫 두 숫자가 되리라."
+          </blockquote>
+          `
+        );
+      }
+
+      // 2. 명화 액자
+      else if (objId === 'painting') {
+        const isUv = state.selectedItem === 'uv_light';
+        if (isUv) {
+          state.puzzles.paintingUvRevealed = true;
+          updateProgress();
+          document.getElementById('paintingUvSecret').classList.remove('opacity-0');
+          addClue('🔦 명화 속 UV 형광 코드 (7419)', 'UV 블랙라이트를 비추자 유화 물감 아래 숨겨진 레이저 해제 코드 [ 7 - 4 - 1 - 9 ]가 드러났다.');
+          setNarration("역시! UV 라이트를 비추니 그림 표면에 형광 잉크로 적힌 레이저 해제 코드 '7419'가 선명하게 나타났어!");
+          openModal(
+            'UV BLACKLIGHT SCAN',
+            '명화 「별의 밤」 - 특수 형광 흔적 발견!',
+            `
+            <div class="p-4 rounded-xl bg-cyan-950/60 border border-cyan-400/50 text-center space-y-2">
+              <p class="text-xs font-bold text-cyan-300 tracking-widest">ULTRAVIOLET REVEAL</p>
+              <p class="text-3xl font-black font-mono-code text-fuchsia-400 tracking-widest">7 - 4 - 1 - 9</p>
+              <p class="text-xs text-slate-300">레이저 보안 제어 패널의 4자리 해제 코드입니다.</p>
+            </div>
+            `
+          );
+        } else {
+          setNarration("아름다운 밤하늘 유화다. 밤하늘에 빛나는 노란 별은 총 3개, 산봉우리는 2개가 그려져 있군.");
+          openModal(
+            'ARTWORK OBSERVATION',
+            '명화 「별의 밤」',
+            `
+            <div class="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2 text-xs">
+              <p class="text-slate-300 leading-relaxed">
+                짙은 밤하늘 아래 <strong>2개의 산봉우리</strong>와 <strong>1개의 보름달</strong>, 그리고 반짝이는 <strong class="text-amber-300">3개의 노란 별</strong>이 그려져 있습니다.
+              </p>
+              <p class="text-slate-400">
+                ※ 그림 표면 코팅이 미세하게 반짝입니다. 특수 광원(UV 라이트)을 비추면 숨겨진 무언가가 보일 것 같습니다.
+              </p>
+            </div>
+            `
+          );
+        }
+      }
+
+      // 3. 큐레이터의 책상
+      else if (objId === 'desk') {
+        if (!state.puzzles.deskDrawerUnlocked) {
+          setNarration("큐레이터의 책상이다. 위에는 메모지가 놓여 있고, 왼쪽 서랍에는 3자리 숫자 자물쇠가 걸려 있군.");
+          openModal(
+            'INVESTIGATION & LOCK',
+            '큐레이터의 책상',
+            `
+            <div class="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+              <p class="text-xs font-bold text-cyan-400">📄 책상 위 메모지 내용:</p>
+              <p class="text-xs text-slate-300 leading-relaxed">
+                "보안 규정 변경 안내: 왼쪽 서랍 비밀번호는 <strong>[시계 바늘이 가리키는 두 숫자]</strong> 뒤에 <strong>[전시실 내 명화 속 떠 있는 '별'의 개수]</strong>를 붙인 3자리 숫자입니다."
+              </p>
+            </div>
+            <div class="pt-2">
+              <label class="block text-xs font-bold text-slate-300 mb-2">🔒 왼쪽 서랍 3자리 비밀번호 입력</label>
+              <div class="flex gap-2">
+                <input id="drawerCodeInput" type="text" maxlength="3" placeholder="000" class="w-full bg-slate-950 border border-slate-700 focus:border-amber-400 rounded-xl px-4 py-2.5 text-center font-mono-code text-xl tracking-[0.5em] text-amber-300 outline-none" />
+                <button onclick="checkDrawerCode()" class="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm shrink-0 cursor-pointer">
+                  해제
+                </button>
+              </div>
+              <p id="drawerError" class="text-xs text-rose-400 mt-1.5 hidden">❌ 비밀번호가 일치하지 않습니다.</p>
+            </div>
+            `
+          );
+          addClue('📄 큐레이터의 메모', '서랍 비밀번호(3자리) = [시계 시침·분침 숫자 2자리] + [명화 속 노란 별의 개수 1자리]');
+        } else {
+          setNarration("이미 잠금을 해제한 큐레이터의 책상이다. 금고 해독 수첩 내용을 다시 확인할 수 있다.");
+          openModal(
+            'UNLOCKED DRAWER',
+            '열린 큐레이터의 서랍',
+            `
+            <p class="text-emerald-400 font-bold text-xs">✔ 서랍 잠금이 해제되었습니다.</p>
+            <div class="p-4 rounded-xl bg-slate-950 border border-amber-500/30 space-y-2">
+              <p class="text-xs font-bold text-amber-300">📕 관장의 비밀 수첩 (진열장 금고 암호 공식)</p>
+              <p class="text-xs text-slate-300 leading-relaxed">
+                중앙 유리 진열장의 최종 금고는 4자리 연도 암호로 잠겨 있다.<br/>
+                • 첫째 자리: <strong>1</strong> (유일한 태양의 눈물)<br/>
+                • 둘째 자리: 레이저 코드의 첫째 자리(7) + 1 = <strong>8</strong><br/>
+                • 셋째 자리: 시계 분침(9) - 명화 속 산봉우리 개수(2) - 2 = <strong>5</strong><br/>
+                • 넷째 자리: 시계 시침(3) - 1 = <strong>2</strong>
+              </p>
+            </div>
+            `
+          );
+        }
+      }
+
+      // 4. 우측 벽면: 레이저 보안 제어 패널
+      else if (objId === 'panel') {
+        if (state.puzzles.laserDeactivated) {
+          setNarration("적외선 레이저 보안 제어 패널은 이미 비활성화되었다.");
+          openModal(
+            'LASER CONTROL PANEL',
+            '레이저 보안 제어 패널 (OFF)',
+            `<div class="p-4 rounded-xl bg-emerald-950/40 border border-emerald-500/40 text-emerald-300 text-xs text-center font-bold">
+              ✔ 적외선 레이저 보안 그리드가 이미 해제되었습니다.
+            </div>`
+          );
+          return;
+        }
+
+        currentKeypad = '';
+        setNarration("중앙 진열장의 붉은 적외선 레이저를 제어하는 디지털 패널이다. 4자리 보안 코드를 입력해야 해.");
+        openModal(
+          'SECURITY TERMINAL',
+          '레이저 보안 제어 패널',
+          `
+          <div class="bg-slate-950 p-4 rounded-xl border border-slate-800 text-center space-y-3">
+            <div class="text-xs text-slate-400">4자리 보안 해제 코드를 입력하세요</div>
+            <div id="keypadDisplay" class="font-mono-code text-2xl font-bold tracking-[0.5em] text-rose-400 bg-black/60 py-2.5 rounded-lg border border-slate-800">
+              ----
+            </div>
+            <div class="grid grid-cols-3 gap-2 max-w-[220px] mx-auto pt-1">
+              ${[1,2,3,4,5,6,7,8,9,'C',0,'OK'].map(k => `
+                <button onclick="pressKeypad('${k}')" class="py-2.5 rounded-lg font-mono-code font-bold text-sm transition cursor-pointer ${
+                  k === 'OK' ? 'bg-emerald-600 hover:bg-emerald-500 text-white' :
+                  k === 'C' ? 'bg-rose-900/70 hover:bg-rose-800 text-rose-200' :
+                  'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                }">${k}</button>
+              `).join('')}
+            </div>
+            <p id="panelError" class="text-xs text-rose-400 hidden">❌ 보안 코드가 일치하지 않습니다.</p>
+          </div>
+          `
+        );
+      }
+
+      // 4-2. 골동품 오르골 (음악 연계 퍼즐 - 감각적 각인 & 멜로디 중심 연출)
+      else if (objId === 'musicbox') {
+        if (state.puzzles.musicBoxSolved) {
+          sfx.musicBoxMelody();
+          setNarration("오르골의 맑은 선율이 흘러나온다. 2차 음향 보안망은 이미 해제되었다.");
+          openModal(
+            'ACOUSTIC SECURITY UNLOCKED',
+            '골동품 오르골 (해제 완료)',
+            `
+            <div class="p-4 rounded-xl bg-emerald-950/40 border border-emerald-500/40 text-center space-y-2">
+              <p class="text-emerald-400 font-bold text-sm">✔ 음향 보안 그리드 해제됨 (4433)</p>
+              <p class="text-xs text-slate-300">Ⅱ. 아-름-답-게 ➔ 파-파-미-미 ➔ <strong>4433</strong></p>
+              <button onclick="sfx.musicBoxMelody()" class="mt-2 px-4 py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-300 text-xs font-bold cursor-pointer">
+                🎵 오르골 멜로디 다시 듣기
+              </button>
+            </div>
+            `
+          );
+          return;
+        }
+
+        setTimeout(() => sfx.musicBoxMelody(), 150);
+        addClue('🎵 골동품 오르골 각인', '오르골 뚜껑 안쪽 각인: [ Ⅱ. ♩ - ♩ - ♩ - ♩  ★ ★ ] 및 계이름 숫자 대응표(도=1 ~ 시=7)');
+        setNarration("뚜껑을 열자 오르골이 스스로 멜로디를 연주하기 시작했다. 안쪽에는 짧은 금속 각인만 새겨져 있군...");
+        openModal(
+          'ANTIQUE MUSIC BOX',
+          '골동품 오르골 - 음향 잠금장치',
+          `
+          <!-- 오르골 내부 시각 연출 & 각인 -->
+          <div class="p-4 rounded-xl bg-gradient-to-b from-amber-950/40 to-slate-950 border border-amber-500/30 space-y-3 text-center">
+            <div class="flex items-center justify-between text-[11px] text-amber-300/80">
+              <span>INNER LID ENGRAVING</span>
+              <button onclick="sfx.musicBoxMelody()" class="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-300 font-bold cursor-pointer">
+                🔊 선율 재생
+              </button>
+            </div>
+
+            <!-- 실시간 음표 비주얼라이저 (소리를 끄고 플레이하는 유저도 리듬/박자 인지 가능) -->
+            <div class="flex items-center justify-center gap-2 py-2 text-lg font-bold text-slate-500">
+              <span id="mbNote_0" class="inline-block">♪</span>
+              <span id="mbNote_1" class="inline-block">♪</span>
+              <span id="mbNote_2" class="inline-block">♪</span>
+              <span id="mbNote_3" class="inline-block">♪</span>
+              <span class="mx-1 text-slate-700">|</span>
+              <span id="mbNote_4" class="inline-block">♪</span>
+              <span id="mbNote_5" class="inline-block">♪</span>
+              <span id="mbNote_6" class="inline-block">♩</span>
+            </div>
+
+            <!-- 오르골 뚜껑 속 최소한의 시각적 단서 각인 -->
+            <div class="py-2.5 px-3 rounded-lg bg-slate-950/90 border border-amber-500/20 space-y-1.5">
+              <p class="font-mono-code text-sm tracking-widest text-amber-300 font-bold">
+                「 Ⅱ.  _  _  _  _  」
+              </p>
+              <p class="text-[11px] text-slate-400 tracking-wider">
+                ★ ★  &nbsp;·&nbsp;  소절의 첫 네 음을 숫자로 치환하라
+              </p>
+            </div>
+
+            <!-- 도레미 숫자 치환표 -->
+            <div class="flex justify-between text-[11px] font-mono-code text-slate-300 bg-slate-900/90 px-2.5 py-1.5 rounded-lg border border-slate-800">
+              <span>도=1</span><span>레=2</span><span>미=3</span><span>파=4</span><span>솔=5</span><span>라=6</span><span>시=7</span>
+            </div>
+          </div>
+
+          <!-- 단계별 힌트 버튼 -->
+          <div class="flex gap-2">
+            <button onclick="toggleMusicHint(1)" class="flex-1 py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 text-xs font-bold cursor-pointer">
+              💡 힌트 1
+            </button>
+            <button onclick="toggleMusicHint(2)" class="flex-1 py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 text-xs font-bold cursor-pointer">
+              💡 힌트 2
+            </button>
+          </div>
+          <div id="musicHintBox" class="hidden p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs"></div>
+
+          <div class="pt-1">
+            <div class="flex gap-2">
+              <input id="musicCodeInput" type="text" maxlength="4" placeholder="----" class="w-full bg-slate-950 border border-slate-700 focus:border-cyan-400 rounded-xl px-4 py-2.5 text-center font-mono-code text-xl tracking-[0.4em] text-cyan-300 outline-none" />
+              <button onclick="checkMusicBoxCode()" class="px-5 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-sm shrink-0 cursor-pointer">
+                해제
+              </button>
+            </div>
+            <p id="musicError" class="text-xs text-rose-400 mt-1.5 hidden">❌ 음계 코드가 일치하지 않습니다.</p>
+          </div>
+          `
+        );
+      }
+
+      // 5. 중앙 유리 진열장 (태양의 눈물)
+      else if (objId === 'vault') {
+        if (!state.puzzles.laserDeactivated || !state.puzzles.musicBoxSolved) {
+          sfx.error();
+          const missing = [];
+          if (!state.puzzles.laserDeactivated) missing.push('① 적외선 레이저 보안 (우측 보안 제어 패널)');
+          if (!state.puzzles.musicBoxSolved) missing.push('② 음향 파동 보호막 (좌측 골동품 오르골)');
+
+          setNarration("아직 중앙 진열장을 감싸는 보안 장치가 남아 있어! 레이저 제어 패널과 골동품 오르골 잠금을 모두 해제해야 접근할 수 있어.");
+          openModal(
+            'DANGER: SECURITY ACTIVE',
+            '접근 불가 - 잔여 보안 장치 작동 중',
+            `<div class="p-3.5 rounded-xl bg-rose-950/50 border border-rose-500/40 text-rose-200 text-xs leading-relaxed space-y-2">
+              <p class="font-bold text-rose-400">🚨 진열장 접근을 위해 아래 2가지 외곽 보안을 모두 해제해야 합니다:</p>
+              <ul class="list-disc pl-4 space-y-1">
+                ${missing.map(m => `<li>${m}</li>`).join('')}
+              </ul>
+            </div>`
+          );
+          return;
+        }
+
+        if (!state.puzzles.vaultOpened) {
+          setNarration("레이저가 사라졌다! 이제 진열장 하단의 4자리 디지털 금고 잠금만 풀면 「태양의 눈물」을 손에 넣을 수 있어.");
+          openModal(
+            'FINAL VAULT LOCK',
+            '중앙 진열장 특수 금고',
+            `
+            <p class="text-xs text-slate-300 leading-relaxed">
+              방탄 유리 커버가 단단히 잠겨 있습니다. 큐레이터의 비밀 수첩에 적힌 <strong>4자리 금고 암호</strong>를 입력하세요.
+            </p>
+            <div class="flex gap-2 pt-2">
+              <input id="vaultCodeInput" type="text" maxlength="4" placeholder="0000" class="w-full bg-slate-950 border border-slate-700 focus:border-amber-400 rounded-xl px-4 py-2.5 text-center font-mono-code text-xl tracking-[0.4em] text-amber-300 outline-none" />
+              <button onclick="checkVaultCode()" class="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm shrink-0 cursor-pointer">
+                잠금 해제
+              </button>
+            </div>
+            <p id="vaultError" class="text-xs text-rose-400 hidden">❌ 암호가 틀렸습니다. 서랍 속 비밀 수첩 공식을 확인하세요.</p>
+            `
+          );
+        } else if (!state.puzzles.gemStolen) {
+          state.puzzles.gemStolen = true;
+          updateProgress();
+          document.getElementById('targetDiamond').classList.add('opacity-0');
+          document.getElementById('glassCover').setAttribute('y', '195');
+          document.getElementById('glassCover').setAttribute('opacity', '0.35');
+          addItem({
+            id: 'diamond',
+            name: '「태양의 눈물」 다이아몬드',
+            icon: '💎',
+            desc: '전설적인 황금빛 다이아몬드. 이제 비상 탈출구로 나가자!'
+          });
+          setNarration("해냈다!! 전설의 보석 「태양의 눈물」을 손에 넣었어! 이제 상단의 'EXIT 비상 탈출구'를 클릭해 유유히 사라지자!");
+          openModal(
+            'TARGET ACQUIRED',
+            '「태양의 눈물」 회수 성공!',
+            `
+            <div class="text-center p-4 rounded-xl bg-amber-500/10 border border-amber-400/40 space-y-2">
+              <div class="text-4xl">💎</div>
+              <p class="font-bold text-amber-300 text-base">목표물 회수 완료!</p>
+              <p class="text-xs text-slate-300">인벤토리에 「태양의 눈물」이 보관되었습니다.<br/>화면 상단 중앙의 <strong>[EXIT ➔ 비상 탈출구]</strong>를 클릭하여 작전을 완료하세요!</p>
+            </div>
+            `
+          );
+        } else {
+          setNarration("진열장은 이미 비어 있다. 지체할 시간이 없어, 어서 비상 탈출구로 향하자!");
+        }
+      }
+
+      // 6. 비상 탈출구
+      else if (objId === 'exit') {
+        if (!state.puzzles.gemStolen) {
+          sfx.error();
+          setNarration("빈손으로 돌아갈 순 없지! 「태양의 눈물」을 손에 넣기 전까진 절대 물러서지 않는다.");
+          openModal(
+            'EXIT LOCKED',
+            '작전 미완료',
+            `<p class="text-xs text-slate-300">아직 목표물인 <strong>「태양의 눈물」</strong>을 회수하지 못했습니다. 중앙 진열장의 보석을 먼저 확보하세요!</p>`
+          );
+        } else {
+          clearInterval(state.timerInterval);
+          triggerEndGame(true);
+        }
+      }
+    }
+
+    // ---------------- 퍼즐 검증 함수들 ----------------
+    function checkDrawerCode() {
+      const val = document.getElementById('drawerCodeInput').value.trim();
+      // 정답: 시계 시침(3) + 분침(9) + 명화 속 별 개수(3) = 393
+      if (val === '393') {
+        sfx.success();
+        state.puzzles.deskDrawerUnlocked = true;
+        updateProgress();
+        document.getElementById('drawerLockDot').setAttribute('fill', '#10b981');
+        addItem({
+          id: 'uv_light',
+          name: 'UV 블랙라이트 손전등',
+          icon: '🔦',
+          desc: '특수 형광 잉크를 비춰주는 자외선 라이트.'
+        });
+        addClue('📕 금고 암호 공식 (1852)', '관장 수첩 해독 결과: 첫째 자리(1), 둘째 자리(7+1=8), 셋째 자리(9-2-2=5), 넷째 자리(3-1=2) ➔ [ 1852 ]');
+        setNarration("서랍이 열렸다! 안에서 'UV 블랙라이트 손전등'과 진열장 금고 암호가 적힌 관장의 수첩을 발견했어!");
+        closeModal();
+        setTimeout(() => inspectObject('desk'), 200);
+      } else {
+        sfx.error();
+        document.getElementById('drawerError').classList.remove('hidden');
+      }
+    }
+
+    let currentKeypad = '';
+    function pressKeypad(key) {
+      const display = document.getElementById('keypadDisplay');
+      const err = document.getElementById('panelError');
+      err.classList.add('hidden');
+
+      if (key === 'C') {
+        sfx.click();
+        currentKeypad = '';
+      } else if (key === 'OK') {
+        if (currentKeypad === '7419') {
+          sfx.laserOff();
+          state.puzzles.laserDeactivated = true;
+          updateProgress();
+          updateSecurityStatusBadge();
+          document.getElementById('laserGrid').classList.add('hidden');
+          document.getElementById('vaultLedLaser').setAttribute('fill', '#10b981');
+          document.getElementById('panelScreenText').textContent = 'OFF';
+          document.getElementById('panelScreenText').setAttribute('fill', '#10b981');
+          setNarration(
+            state.puzzles.musicBoxSolved
+              ? "완벽해! 적외선 레이저와 음향 보안망이 모두 해제되었다. 이제 중앙 진열장 금고로 향하자!"
+              : "1차 적외선 레이저 보안망이 꺼졌어! 이제 좌측 스탠드의 '골동품 오르골'을 풀어 푸른 음향 보호막만 해제하면 돼!"
+          );
+          closeModal();
+          return;
+        } else {
+          sfx.error();
+          currentKeypad = '';
+          display.textContent = '----';
+          err.classList.remove('hidden');
+          return;
+        }
+      } else {
+        if (currentKeypad.length < 4) {
+          sfx.keypad();
+          currentKeypad += key;
+        }
+      }
+      display.textContent = currentKeypad.padEnd(4, '-');
+    }
+
+    function toggleMusicHint(num) {
+      sfx.click();
+      const box = document.getElementById('musicHintBox');
+      box.classList.remove('hidden');
+      if (num === 1) {
+        box.innerHTML = `<strong>힌트 1:</strong> '반짝반짝 작은 별' 다음 구절을 떠올려 보세요.`;
+      } else {
+        box.innerHTML = `<strong>힌트 2:</strong> 음이 점점 내려가며 두 번씩 짝을 짓습니다. ('아-름-답-게' ➔ 파-파-미-미)`;
+      }
+    }
+
+    function checkMusicBoxCode() {
+      const val = document.getElementById('musicCodeInput').value.trim();
+      if (val === '4433') {
+        sfx.laserOff();
+        state.puzzles.musicBoxSolved = true;
+        updateProgress();
+        updateSecurityStatusBadge();
+        document.getElementById('acousticGrid').classList.add('hidden');
+        document.getElementById('musicBoxLed').setAttribute('fill', '#10b981');
+        document.getElementById('vaultLedMusic').setAttribute('fill', '#10b981');
+        addClue('✔ 음향 보안 해제 완료 (4433)', "'아름답게' = 파(4)-파(4)-미(3)-미(3) ➔ 4433 입력으로 음향 보호막을 무력화했다.");
+        setNarration(
+          state.puzzles.laserDeactivated
+            ? "해냈어! 오르골 음향 보호막과 레이저 보안이 전부 풀렸다. 이제 중앙 유리 진열장의 금고 암호만 풀면 돼!"
+            : "오르골의 2차 음향 보호막을 해제했어! 이제 우측 벽면의 레이저 보안 패널까지 해제하면 중앙 진열장에 접근할 수 있어!"
+        );
+        closeModal();
+      } else {
+        sfx.error();
+        document.getElementById('musicError').classList.remove('hidden');
+      }
+    }
+
+    function checkVaultCode() {
+      const val = document.getElementById('vaultCodeInput').value.trim();
+      if (val === '1852') {
+        sfx.success();
+        state.puzzles.vaultOpened = true;
+        updateProgress();
+        document.getElementById('vaultStatusText').textContent = 'OPEN';
+        document.getElementById('vaultStatusText').setAttribute('fill', '#10b981');
+        setNarration("철컥! 방탄 유리 금고의 잠금이 풀렸다! 한 번 더 진열장을 클릭해서 「태양의 눈물」을 회수하자!");
+        closeModal();
+        setTimeout(() => inspectObject('vault'), 200);
+      } else {
+        sfx.error();
+        document.getElementById('vaultError').classList.remove('hidden');
+      }
+    }
+
+    // ---------------- 힌트 시스템 ----------------
+    function openHintModal() {
+      sfx.click();
+      state.hintsUsed++;
+      document.getElementById('hintCountDisplay').textContent = state.hintsUsed;
+
+      let hintStepTitle = '';
+      let hintStepBody = '';
+
+      if (!state.puzzles.deskDrawerUnlocked) {
+        hintStepTitle = '단계 1: 큐레이터 책상 서랍 열기';
+        hintStepBody = '좌측 <strong>고풍스러운 시계</strong>의 시침(3)과 분침(9), 그리고 <strong>명화 속 노란 별의 개수(3개)</strong>를 순서대로 조합해 3자리 숫자(<strong>393</strong>)를 책상 서랍에 입력하세요.';
+      } else if (!state.puzzles.laserDeactivated) {
+        hintStepTitle = '단계 2: 적외선 레이저 보안 해제';
+        hintStepBody = '인벤토리에서 <strong>UV 블랙라이트 손전등</strong>을 클릭해 장착한 뒤, 좌측 벽면의 <strong>명화 액자</strong>를 조사하세요. 나타나는 코드 <strong>7419</strong>를 우측 보안 제어 패널에 입력하면 됩니다.';
+      } else if (!state.puzzles.musicBoxSolved) {
+        hintStepTitle = '단계 3: 골동품 오르골 음향 보안 해제';
+        hintStepBody = '좌하단 스탠드의 <strong>골동품 오르골</strong>을 클릭하세요.<br/>• 힌트 1: \'반짝반짝 작은 별\' 다음 구절(\'아름답게 빛나네\')을 떠올려 보세요.<br/>• 힌트 2: 음이 점점 내려가며 두 번씩 짝을 짓습니다. (\'아름답게\' = 파-파-미-미 ➔ <strong>4433</strong>)';
+      } else if (!state.puzzles.vaultOpened) {
+        hintStepTitle = '단계 4: 중앙 진열장 금고 해제';
+        hintStepBody = '큐레이터의 열린 서랍 속 관장 수첩 공식을 계산하면 4자리 암호는 <strong>1852</strong>입니다. 중앙 진열장을 클릭해 입력하세요.';
+      } else {
+        hintStepTitle = '최종 단계: 보물 회수 및 탈출';
+        hintStepBody = '진열장에서 <strong>「태양의 눈물」</strong>을 회수한 뒤, 상단 중앙의 <strong>[EXIT ➔ 비상 탈출구]</strong>를 클릭하면 작전이 성공합니다!';
+      }
+
+      openModal(
+        'PHANTOM TACTICAL HINT',
+        hintStepTitle,
+        `<div class="p-4 rounded-xl bg-cyan-950/40 border border-cyan-500/30 text-cyan-100 text-xs leading-relaxed">${hintStepBody}</div>`
+      );
+    }
+
+    // ---------------- 모달 유틸리티 ----------------
+    function openModal(tag, title, htmlBody) {
+      document.getElementById('modalTag').textContent = tag;
+      document.getElementById('modalTitle').textContent = title;
+      document.getElementById('modalBody').innerHTML = htmlBody;
+      document.getElementById('modalOverlay').classList.remove('hidden');
+    }
+
+    function closeModal() {
+      sfx.click();
+      document.getElementById('modalOverlay').classList.add('hidden');
+    }
+
+    // 배경 클릭 시 모달 닫기
+    document.getElementById('modalOverlay').addEventListener('click', (e) => {
+      if (e.target.id === 'modalOverlay') closeModal();
+    });
+
+    // ---------------- 엔딩 & 리셋 ----------------
+    function triggerEndGame(isVictory) {
+      const endScreen = document.getElementById('endScreen');
+      const badge = document.getElementById('endBadge');
+      const title = document.getElementById('endTitle');
+      const desc = document.getElementById('endDesc');
+
+      const elapsed = 15 * 60 - state.timeLeft;
+      const m = String(Math.floor(elapsed / 60)).padStart(2, '0');
+      const s = String(elapsed % 60).padStart(2, '0');
+      document.getElementById('statTime').textContent = `${m}:${s}`;
+      document.getElementById('statHints').textContent = `${state.hintsUsed}회`;
+
+      if (isVictory) {
+        sfx.success();
+        badge.textContent = 'MISSION ACCOMPLISHED';
+        badge.className = 'inline-block px-3 py-1 rounded-full text-xs font-bold tracking-widest uppercase mb-3 bg-emerald-500/20 text-emerald-400 border border-emerald-500/40';
+        title.textContent = '완벽한 괴도의 귀환!';
+        desc.textContent = '경찰 특공대가 도착하기 직전, 「태양의 눈물」을 손에 넣고 한 점의 흔적도 없이 밤하늘 속으로 사라졌습니다.';
+
+        let rank = 'S';
+        if (state.hintsUsed >= 3 || elapsed > 600) rank = 'B';
+        else if (state.hintsUsed >= 1 || elapsed > 360) rank = 'A';
+        document.getElementById('statRank').textContent = rank;
+      } else {
+        sfx.error();
+        badge.textContent = 'MISSION FAILED';
+        badge.className = 'inline-block px-3 py-1 rounded-full text-xs font-bold tracking-widest uppercase mb-3 bg-rose-500/20 text-rose-400 border border-rose-500/40';
+        title.textContent = '경찰 특공대 포위 완료';
+        desc.textContent = '제한 시간이 초과되어 미술관 전체가 봉쇄되었습니다. 다음 작전에서는 더욱 신속하게 암호를 해독하세요!';
+        document.getElementById('statRank').textContent = 'F';
+        document.getElementById('statRank').className = 'text-2xl font-black text-rose-500 mt-0.5';
+      }
+
+      endScreen.classList.remove('hidden');
+    }
+
+    function resetGame() {
+      location.reload();
+    }
+  </script>
+</body>
+</html>
