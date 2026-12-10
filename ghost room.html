@@ -1,0 +1,1290 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>두 개의 연결된 방 — 귀신의 집 방탈출 시뮬레이터</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Serif+KR:wght@500;700;900&display=swap" rel="stylesheet" />
+
+  <style>
+    :root {
+      --mouse-x: 50%;
+      --mouse-y: 50%;
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+    }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #060609;
+      color: #e4e4e7;
+      margin: 0;
+      overflow-x: hidden;
+    }
+
+    .font-serif-kr {
+      font-family: 'Noto Serif KR', serif;
+    }
+
+    /* 손전등 스포트라이트 어둠 오버레이 */
+    #flashlight-overlay {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 30;
+      background: radial-gradient(
+        circle 185px at var(--mouse-x) var(--mouse-y),
+        rgba(0, 0, 0, 0.03) 0%,
+        rgba(4, 4, 8, 0.62) 55%,
+        rgba(2, 2, 5, 0.94) 100%
+      );
+      transition: opacity 0.35s ease;
+    }
+    #flashlight-overlay.off {
+      opacity: 0;
+    }
+
+    /* 인터랙티브 오브젝트 호버 효과 */
+    .interactive-obj {
+      cursor: pointer;
+      transition: transform 0.22s ease, filter 0.22s ease;
+    }
+    .interactive-obj:hover {
+      transform: scale(1.022);
+      filter: drop-shadow(0 0 12px rgba(251, 191, 36, 0.48));
+    }
+    .interactive-obj:active {
+      transform: scale(0.985);
+    }
+
+    /* 촛불 일렁임 */
+    @keyframes flicker {
+      0%, 100% { transform: scale(1) rotate(-1deg); opacity: 0.92; }
+      35% { transform: scale(1.07) rotate(1.5deg); opacity: 1; }
+      70% { transform: scale(0.94) rotate(-0.8deg); opacity: 0.82; }
+    }
+    .candle-flame {
+      transform-origin: bottom center;
+      animation: flicker 2.1s infinite ease-in-out;
+    }
+
+    /* 좀비/귀신 분장 미세 떨림 & 부유 애니메이션 */
+    @keyframes zombieTwitch {
+      0%, 90%, 100% { transform: translate(0, 0) rotate(0deg); }
+      92% { transform: translate(-3px, 1px) rotate(-1.5deg); }
+      94% { transform: translate(3px, -1px) rotate(1.5deg); }
+      96% { transform: translate(-2px, 0px) rotate(-1deg); }
+    }
+    .zombie-twitch {
+      transform-origin: 50% 80%;
+      animation: zombieTwitch 3.4s infinite ease-in-out;
+    }
+
+    @keyframes ghostHover {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-6px); }
+    }
+    .ghost-hover {
+      animation: ghostHover 3.5s ease-in-out infinite;
+    }
+
+    /* 문 열림 & 방 이동 트랜지션 연출 */
+    @keyframes doorSwingOpen {
+      0% { transform: perspective(900px) rotateY(0deg); }
+      100% { transform: perspective(900px) rotateY(-78deg); }
+    }
+    .door-leaf-opening {
+      transform-origin: left center;
+      animation: doorSwingOpen 1.25s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    @keyframes walkThroughZoom {
+      0% { transform: scale(1); opacity: 1; filter: brightness(1); }
+      70% { transform: scale(1.38); opacity: 0.85; filter: brightness(0.45); }
+      100% { transform: scale(1.65); opacity: 0; filter: brightness(0); }
+    }
+    .scene-walkthrough {
+      animation: walkThroughZoom 1.35s ease-in forwards;
+    }
+
+    /* 갑작스러운 조우(점프스케어) 팝업 & 화면 흔들림 */
+    @keyframes scarePop {
+      0% { transform: scale(0.65) translateY(30px); opacity: 0; }
+      18% { transform: scale(1.06) translateY(0); opacity: 1; }
+      82% { transform: scale(1.0) translateY(0); opacity: 1; }
+      100% { transform: scale(0.92) translateY(15px); opacity: 0; }
+    }
+    .scare-pop-anim {
+      animation: scarePop 1.65s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    @keyframes screenShake {
+      0%, 100% { transform: translate(0, 0); }
+      15% { transform: translate(-8px, 4px); }
+      30% { transform: translate(8px, -4px); }
+      45% { transform: translate(-6px, -3px); }
+      60% { transform: translate(6px, 3px); }
+      75% { transform: translate(-3px, 2px); }
+    }
+    .shake-active {
+      animation: screenShake 0.45s ease-in-out;
+    }
+
+    /* 오르골 음높이 시각화 바 */
+    .note-bar {
+      transition: height 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease;
+    }
+    .note-bar.active {
+      background-color: #f59e0b !important;
+      box-shadow: 0 0 14px rgba(245, 158, 11, 0.9);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between bg-[#060609] text-zinc-200">
+
+  <!-- 손전등 스포트라이트 오버레이 -->
+  <div id="flashlight-overlay"></div>
+
+  <!-- ================= [공포 연출: 연극 분장 귀신/좀비 조우 오버레이] ================= -->
+  <div id="scare-overlay" class="hidden fixed inset-0 z-50 pointer-events-none flex items-center justify-center bg-red-950/45 backdrop-blur-[2px]">
+    <div id="scare-card" class="flex flex-col items-center text-center px-4">
+      <!-- SVG 캐릭터(거울 속 원혼 또는 실험실 좀비)가 동적으로 주입됨 -->
+      <div id="scare-svg-slot" class="w-64 h-64 sm:w-80 sm:h-80 drop-shadow-[0_0_35px_rgba(220,38,38,0.85)]"></div>
+      <p id="scare-caption" class="mt-2 px-4 py-1.5 rounded-full bg-black/85 border border-red-600/70 text-red-300 font-serif-kr font-bold text-base sm:text-xl tracking-wide shadow-xl">
+        "크아아악—! 누가 내 방에 들어왔느냐...!"
+      </p>
+    </div>
+  </div>
+
+  <!-- ================= [방 이동 트랜지션 연출 오버레이] ================= -->
+  <div id="transition-overlay" class="hidden fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/95 text-center p-6">
+    <div class="w-16 h-16 rounded-full border-2 border-amber-500/60 flex items-center justify-center text-3xl mb-4 animate-pulse">
+      🚪
+    </div>
+    <p id="transition-text" class="font-serif-kr text-lg sm:text-2xl text-amber-300 font-bold mb-2">
+      끼이익— 육중한 참나무 문이 열립니다...
+    </p>
+    <p class="text-xs sm:text-sm text-zinc-400">어두운 복도 너머 연결된 두 번째 방으로 발을 내딛습니다.</p>
+  </div>
+
+  <!-- ================= [인트로 타이틀 모달] ================= -->
+  <div id="intro-screen" class="fixed inset-0 z-50 flex items-center justify-center bg-black/95 p-4 backdrop-blur-md">
+    <div class="max-w-xl w-full rounded-2xl border border-zinc-800 bg-zinc-950 p-6 sm:p-8 shadow-2xl text-center relative overflow-hidden">
+      <div class="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-transparent via-red-600 to-transparent"></div>
+      <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-red-950/60 border border-red-800/60 text-red-300 text-xs font-semibold mb-4">
+        👻 HAUNTED HOUSE CONNECTED ROOMS
+      </span>
+      <h1 class="font-serif-kr text-2xl sm:text-4xl font-bold text-zinc-100 mb-3">
+        두 개의 연결된 방: 좀비와 오르골
+      </h1>
+      <p class="text-sm text-zinc-400 leading-relaxed mb-6">
+        첫 번째 방 <span class="text-amber-300 font-semibold">[붉은 응접실]</span>의 잠긴 문을 열면, 그 너머에 숨겨진 두 번째 방 <span class="text-red-300 font-semibold">[버려진 오르골 실험실]</span>과 연결됩니다.<br />
+        어둠 속 원혼과 좀비 분장의 위협을 뚫고 오르골 선율을 해독해 탈출하세요!
+      </p>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-left text-xs bg-zinc-900/80 p-4 rounded-xl border border-zinc-800 mb-6">
+        <div class="space-y-1">
+          <p class="font-bold text-amber-400">🚪 방 1 ➔ 방 2 공간 연결</p>
+          <p class="text-zinc-400">응접실의 거울과 괘종시계 트릭을 풀어 중앙 문을 열면 실험실로 직접 이동합니다.</p>
+        </div>
+        <div class="space-y-1">
+          <p class="font-bold text-red-400">🧟 귀신·좀비 분장 & 오르골</p>
+          <p class="text-zinc-400">실험실의 좀비가 지키는 태엽을 회수해 '반짝반짝 작은 별' 암호를 완성하세요.</p>
+        </div>
+      </div>
+
+      <button id="start-game-btn" class="w-full py-3.5 px-6 rounded-xl bg-gradient-to-r from-red-700 to-amber-700 hover:from-red-600 hover:to-amber-600 text-white font-bold text-base shadow-lg transition cursor-pointer">
+        저택 문 열고 입장하기 (사운드 ON)
+      </button>
+    </div>
+  </div>
+
+  <!-- ================= [상단 HUD & 방 연결 구조 맵 바] ================= -->
+  <header class="relative z-40 border-b border-zinc-800 bg-zinc-950/95 backdrop-blur-md px-3 sm:px-6 py-2.5">
+    <div class="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2">
+      <!-- 두 방의 연결 상태를 직관적으로 보여주는 미니 맵 -->
+      <div class="flex items-center gap-1.5 sm:gap-2">
+        <button id="nav-room-0" onclick="tryMoveToRoom(0)" class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer bg-amber-950/80 border-amber-500 text-amber-300">
+          <span>🕯️ 방 1: 붉은 응접실</span>
+        </button>
+
+        <!-- 문 연결 통로 표시 -->
+        <div class="flex items-center text-zinc-500 text-xs font-mono px-1">
+          <span id="door-link-icon" class="px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-red-400" title="방 1과 방 2를 잇는 연결 문">
+            🔒 문 잠김
+          </span>
+          <span class="ml-1 hidden sm:inline">➔</span>
+        </div>
+
+        <button id="nav-room-1" onclick="tryMoveToRoom(1)" class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition bg-zinc-900/60 border-zinc-800 text-zinc-500 cursor-not-allowed">
+          <span id="nav-room-1-label">🔒 방 2: 오르골 실험실</span>
+        </button>
+      </div>
+
+      <!-- 우측 컨트롤 패널 (타이머, 손전등, 공포 강도, 사운드, 힌트) -->
+      <div class="flex items-center gap-1.5 flex-wrap">
+        <div class="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-xs font-mono text-amber-300">
+          <span>⏱️</span>
+          <span id="timer-display">00:00</span>
+        </div>
+
+        <button id="toggle-flashlight-btn" class="px-2.5 py-1.5 rounded-lg bg-amber-500/20 border border-amber-500/50 text-amber-300 hover:bg-amber-500/30 text-xs font-semibold transition cursor-pointer">
+          🔦 손전등 <span id="flashlight-status">ON</span>
+        </button>
+
+        <button id="toggle-scare-mode-btn" class="px-2.5 py-1.5 rounded-lg bg-red-950/60 border border-red-700/60 text-red-300 hover:bg-red-900/60 text-xs font-semibold transition cursor-pointer" title="놀람 연출 강도를 조절합니다">
+          👻 연출: <span id="scare-mode-label">표준</span>
+        </button>
+
+        <button id="toggle-sound-btn" class="px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-200 hover:bg-zinc-800 text-xs font-semibold transition cursor-pointer">
+          <span id="sound-icon">🔊</span> <span id="sound-status" class="text-emerald-400">ON</span>
+        </button>
+
+        <button id="open-hint-btn" class="px-2.5 py-1.5 rounded-lg bg-purple-950/60 border border-purple-700/60 text-purple-300 hover:bg-purple-900/60 text-xs font-semibold transition cursor-pointer">
+          💡 힌트 (<span id="hint-count-badge">0</span>)
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ================= [메인 2-ROOM 인터랙티브 씬] ================= -->
+  <main class="relative flex-1 flex flex-col items-center justify-center px-3 sm:px-6 py-3 max-w-6xl w-full mx-auto">
+    <div id="scene-wrapper" class="relative w-full aspect-[16/10] sm:aspect-[16/9] max-h-[540px] rounded-2xl border border-zinc-800 bg-[#0b0b10] shadow-2xl overflow-hidden">
+
+      <!-- =================================================================
+           ROOM 1: 붉은 응접실 (The Crimson Parlor)
+           ================================================================= -->
+      <div id="room-0" class="room-view w-full h-full relative">
+        <svg viewBox="0 0 1000 560" class="w-full h-full object-cover" preserveAspectRatio="xMidYMid slice">
+          <defs>
+            <linearGradient id="crimsonWall" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#1a0b10" />
+              <stop offset="65%" stop-color="#2b1118" />
+              <stop offset="100%" stop-color="#12070a" />
+            </linearGradient>
+            <linearGradient id="woodFloor" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#1c130e" />
+              <stop offset="100%" stop-color="#090604" />
+            </linearGradient>
+            <radialGradient id="candleWarm" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="rgba(251, 191, 36, 0.35)" />
+              <stop offset="100%" stop-color="rgba(251, 191, 36, 0)" />
+            </radialGradient>
+          </defs>
+
+          <!-- 벽 & 바닥 & 붉은 카펫 -->
+          <rect width="1000" height="430" fill="url(#crimsonWall)" />
+          <rect y="430" width="1000" height="130" fill="url(#woodFloor)" />
+          <polygon points="390,430 610,430 670,560 330,560" fill="#450a0a" opacity="0.75" />
+          <line x1="0" y1="430" x2="1000" y2="430" stroke="#3b2318" stroke-width="4" />
+
+          <!-- 중앙: 방 2(실험실)로 이어지는 육중한 연결 문 -->
+          <g id="obj-connecting-door" class="interactive-obj" onclick="inspectObject('connecting-door')">
+            <!-- 문틀 너머 방 2의 어두운 실루엣 (문이 열리면 보임) -->
+            <rect x="422" y="132" width="156" height="298" fill="#05070a" />
+            <circle cx="500" cy="240" r="35" fill="#10b981" opacity="0.18" />
+            <text x="500" y="275" text-anchor="middle" fill="#6ee7b7" font-size="12" font-family="Noto Serif KR">실험실 통로 개방됨</text>
+
+            <!-- 문짝 (잠금 해제 시 회전 애니메이션 적용) -->
+            <g id="room1-door-leaf">
+              <rect x="420" y="130" width="160" height="300" rx="4" fill="#291811" stroke="#4a2c1d" stroke-width="5" />
+              <rect x="438" y="155" width="124" height="100" rx="3" fill="#1f120c" stroke="#3d2317" stroke-width="2" />
+              <rect x="438" y="278" width="124" height="125" rx="3" fill="#1f120c" stroke="#3d2317" stroke-width="2" />
+              <!-- 문 위 안내 명판 -->
+              <rect x="445" y="102" width="110" height="22" rx="4" fill="#18181b" stroke="#78350f" stroke-width="1.5" />
+              <text x="500" y="117" text-anchor="middle" fill="#fbbf24" font-size="11" font-weight="bold">제2실: 실험실 문</text>
+              <!-- 황동 손잡이 & 4자리 철제 자물쇠 -->
+              <circle cx="556" cy="272" r="8" fill="#d97706" />
+              <g id="room1-padlock">
+                <rect x="530" y="286" width="38" height="44" rx="5" fill="#27272a" stroke="#a1a1aa" stroke-width="2" />
+                <path d="M538,286 L538,274 A11,11 0 0,1 560,274 L560,286" fill="none" stroke="#d4d4d8" stroke-width="3.5" />
+                <text x="549" y="313" text-anchor="middle" fill="#f87171" font-size="10" font-weight="bold">0000</text>
+              </g>
+            </g>
+          </g>
+
+          <!-- 왼쪽: 깨진 거울 (클릭 시 귀신 분장 환영 출현!) -->
+          <g id="obj-cracked-mirror" class="interactive-obj" onclick="inspectObject('cracked-mirror')">
+            <rect x="115" y="135" width="135" height="195" rx="68" fill="#451a03" stroke="#92400e" stroke-width="6" />
+            <rect x="124" y="144" width="117" height="177" rx="58" fill="#0f172a" />
+            <!-- 거울 내부 균열선 -->
+            <path d="M150,160 L182,215 L155,265 M182,215 L222,195 M182,215 L205,285" stroke="#64748b" stroke-width="1.8" fill="none" />
+            <!-- 거울 속 희미한 원혼 얼굴 윤곽 -->
+            <ellipse cx="182" cy="212" rx="22" ry="28" fill="#cbd5e1" opacity="0.14" />
+            <circle cx="174" cy="206" r="3.5" fill="#09090b" opacity="0.55" />
+            <circle cx="190" cy="206" r="3.5" fill="#09090b" opacity="0.55" />
+            <text x="182" y="352" text-anchor="middle" fill="#fca5a5" font-size="12" font-family="Noto Serif KR">깨진 저주 거울</text>
+          </g>
+
+          <!-- 중좌측: 거꾸로 도는 괘종시계 (04:20 표시 -> 거울 반전 시 02:40) -->
+          <g id="obj-grandfather-clock" class="interactive-obj" onclick="inspectObject('grandfather-clock')">
+            <rect x="285" y="135" width="95" height="295" rx="8" fill="#24150e" stroke="#4a2c1d" stroke-width="3.5" />
+            <circle cx="332" cy="185" r="34" fill="#f5f5f4" stroke="#78350f" stroke-width="3.5" />
+            <text x="332" y="162" text-anchor="middle" fill="#1c1917" font-size="9" font-weight="bold">12</text>
+            <text x="357" y="188" text-anchor="middle" fill="#1c1917" font-size="9" font-weight="bold">3</text>
+            <text x="332" y="213" text-anchor="middle" fill="#1c1917" font-size="9" font-weight="bold">6</text>
+            <text x="307" y="188" text-anchor="middle" fill="#1c1917" font-size="9" font-weight="bold">9</text>
+            <!-- 4시 20분 바늘 -->
+            <line x1="332" y1="185" x2="348" y2="196" stroke="#991b1b" stroke-width="3.5" stroke-linecap="round" />
+            <line x1="332" y1="185" x2="352" y2="202" stroke="#18181b" stroke-width="2" stroke-linecap="round" />
+            <circle cx="332" cy="185" r="3" fill="#991b1b" />
+            <rect x="304" y="232" width="56" height="150" rx="3" fill="#120a07" stroke="#3d2317" stroke-width="2" />
+            <line x1="332" y1="235" x2="332" y2="345" stroke="#d97706" stroke-width="2.5" />
+            <circle cx="332" cy="352" r="13" fill="#f59e0b" />
+            <text x="332" y="122" text-anchor="middle" fill="#d6d3d1" font-size="12" font-family="Noto Serif KR">멈춘 괘종시계</text>
+          </g>
+
+          <!-- 오른쪽: 촛대와 낡은 일기장이 놓인 협탁 -->
+          <g id="obj-parlor-table" class="interactive-obj" onclick="inspectObject('parlor-table')">
+            <rect x="655" y="315" width="215" height="16" rx="3" fill="#291811" stroke="#4a2c1d" stroke-width="2" />
+            <rect x="675" y="331" width="14" height="99" fill="#1c100b" />
+            <rect x="835" y="331" width="14" height="99" fill="#1c100b" />
+            <!-- 촛불 -->
+            <circle cx="715" cy="260" r="55" fill="url(#candleWarm)" />
+            <rect x="707" y="275" width="14" height="40" rx="2" fill="#fef3c7" />
+            <ellipse cx="714" cy="267" rx="4" ry="8" fill="#f59e0b" class="candle-flame" />
+            <!-- 낡은 일기장 -->
+            <rect x="755" y="299" width="76" height="16" rx="2" fill="#7f1d1d" stroke="#fca5a5" stroke-width="1" />
+            <line x1="762" y1="304" x2="824" y2="304" stroke="#fecaca" stroke-width="1.5" />
+            <line x1="762" y1="309" x2="812" y2="309" stroke="#fecaca" stroke-width="1.5" />
+            <text x="762" y="245" text-anchor="middle" fill="#fde68a" font-size="12" font-family="Noto Serif KR">피 묻은 일기장</text>
+          </g>
+        </svg>
+      </div>
+
+      <!-- =================================================================
+           ROOM 2: 버려진 오르골 실험실 (The Abandoned Music-Box Lab)
+           ================================================================= -->
+      <div id="room-1" class="room-view hidden w-full h-full relative">
+        <svg viewBox="0 0 1000 560" class="w-full h-full object-cover" preserveAspectRatio="xMidYMid slice">
+          <defs>
+            <linearGradient id="labWall" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#090d12" />
+              <stop offset="65%" stop-color="#111922" />
+              <stop offset="100%" stop-color="#070a0e" />
+            </linearGradient>
+            <radialGradient id="labLampGlow" cx="50%" cy="25%" r="55%">
+              <stop offset="0%" stop-color="rgba(52, 211, 153, 0.16)" />
+              <stop offset="100%" stop-color="rgba(52, 211, 153, 0)" />
+            </radialGradient>
+          </defs>
+
+          <!-- 벽 & 차가운 타일 바닥 -->
+          <rect width="1000" height="430" fill="url(#labWall)" />
+          <rect width="1000" height="430" fill="url(#labLampGlow)" />
+          <rect y="430" width="1000" height="130" fill="#0d1117" />
+          <line x1="0" y1="430" x2="1000" y2="430" stroke="#1e293b" stroke-width="4" />
+
+          <!-- 왼쪽: 방 1로 돌아가는 연결 문 표시 -->
+          <g class="interactive-obj" onclick="tryMoveToRoom(0)">
+            <rect x="45" y="165" width="95" height="265" rx="4" fill="#1e130d" stroke="#452719" stroke-width="4" />
+            <circle cx="122" cy="300" r="6" fill="#d97706" />
+            <text x="92" y="150" text-anchor="middle" fill="#a1a1aa" font-size="11">⬅ 방 1 응접실</text>
+          </g>
+
+          <!-- 중좌측: 쇠창살 구석에 웅크린 좀비 분장 실험체 (클릭 시 은빛 태엽 획득!) -->
+          <g id="obj-lab-zombie" class="interactive-obj zombie-twitch" onclick="inspectObject('lab-zombie')">
+            <!-- 배경 쇠창살 -->
+            <rect x="175" y="135" width="175" height="295" rx="6" fill="#090c10" stroke="#334155" stroke-width="4" />
+            <line x1="210" y1="135" x2="210" y2="430" stroke="#1e293b" stroke-width="4" />
+            <line x1="245" y1="135" x2="245" y2="430" stroke="#1e293b" stroke-width="4" />
+            <line x1="280" y1="135" x2="280" y2="430" stroke="#1e293b" stroke-width="4" />
+            <line x1="315" y1="135" x2="315" y2="430" stroke="#1e293b" stroke-width="4" />
+
+            <!-- 좀비 분장 캐릭터 일러스트 -->
+            <!-- 찢어진 실험복 몸통 -->
+            <path d="M210,430 L220,305 Q262,285 305,305 L315,430 Z" fill="#334155" stroke="#1e293b" stroke-width="2" />
+            <path d="M245,305 L262,360 L280,305" fill="#7f1d1d" opacity="0.75" />
+            <!-- 창백하고 꿰맨 자국이 있는 좀비 얼굴 -->
+            <ellipse cx="262" cy="255" rx="34" ry="42" fill="#94a3b8" stroke="#475569" stroke-width="2" />
+            <!-- 헝클어진 머리카락 -->
+            <path d="M226,252 Q230,202 262,205 Q296,202 298,252 Q285,222 262,225 Q240,222 226,252 Z" fill="#0f172a" />
+            <!-- 다크서클 & 붉게 충혈된 눈 -->
+            <circle cx="249" cy="250" r="8" fill="#1e1b4b" opacity="0.8" />
+            <circle cx="275" cy="250" r="8" fill="#1e1b4b" opacity="0.8" />
+            <circle cx="249" cy="250" r="3" fill="#ef4444" />
+            <circle cx="275" cy="250" r="3" fill="#ef4444" />
+            <!-- 뺨의 꿰맨 상처 분장 -->
+            <path d="M274,268 L290,275 M278,265 L276,274 M284,268 L282,277" stroke="#7f1d1d" stroke-width="2" />
+            <!-- 일그러진 입 -->
+            <path d="M248,278 Q262,272 276,280" stroke="#1e293b" stroke-width="3" fill="none" />
+            <!-- 좀비 손에 쥐어진 반짝이는 [은빛 태엽] -->
+            <circle cx="296" cy="348" r="11" fill="#e2e8f0" stroke="#38bdf8" stroke-width="2.5" />
+            <text x="262" y="122" text-anchor="middle" fill="#f87171" font-size="12" font-weight="bold" font-family="Noto Serif KR">🧟 묶여있는 좀비 실험체</text>
+          </g>
+
+          <!-- 중앙: 계이름 조율 칠판 & 저주받은 오르골 실험대 -->
+          <g id="obj-lab-board" class="interactive-obj" onclick="inspectObject('lab-board')">
+            <rect x="395" y="95" width="275" height="115" rx="6" fill="#0f172a" stroke="#475569" stroke-width="3" />
+            <text x="532" y="124" text-anchor="middle" fill="#34d399" font-size="13" font-weight="bold" font-family="Noto Serif KR">
+              [ 오르골 주파수 변환표 ]
+            </text>
+            <text x="532" y="156" text-anchor="middle" fill="#e2e8f0" font-size="13" font-family="monospace">
+              도=1  레=2  미=3  파=4  솔=5  라=6  시=7
+            </text>
+            <text x="532" y="185" text-anchor="middle" fill="#fbbf24" font-size="11">
+              "작은 별의 첫 7음을 숫자로 입력하라"
+            </text>
+          </g>
+
+          <g id="obj-music-box" class="interactive-obj" onclick="inspectObject('music-box')">
+            <!-- 실험 테이블 -->
+            <rect x="415" y="340" width="235" height="16" rx="4" fill="#1e293b" stroke="#475569" stroke-width="2" />
+            <rect x="435" y="356" width="16" height="74" fill="#0f172a" />
+            <rect x="615" y="356" width="16" height="74" fill="#0f172a" />
+            <!-- 저주받은 오르골 -->
+            <rect x="480" y="292" width="105" height="48" rx="6" fill="#451a03" stroke="#f59e0b" stroke-width="2.5" />
+            <polygon points="480,292 496,252 600,252 585,292" fill="#78350f" stroke="#fbbf24" stroke-width="2" />
+            <rect x="506" y="274" width="52" height="12" rx="3" fill="#fde047" />
+            <text x="532" y="382" text-anchor="middle" fill="#fbbf24" font-size="12" font-weight="bold">🎵 저주받은 오르골</text>
+          </g>
+
+          <!-- 오른쪽: 저택 외부 탈출 철문 (7자리 오르골 키패드) -->
+          <g id="obj-exit-door" class="interactive-obj" onclick="inspectObject('exit-door')">
+            <rect x="745" y="140" width="175" height="290" rx="6" fill="#18181b" stroke="#52525b" stroke-width="5" />
+            <rect x="765" y="160" width="135" height="270" fill="#27272a" />
+            <!-- 상단 비상구 표시등 -->
+            <rect x="792" y="112" width="80" height="22" rx="4" fill="#064e3b" stroke="#10b981" stroke-width="1.5" />
+            <text x="832" y="127" text-anchor="middle" fill="#6ee7b7" font-size="11" font-weight="bold">EXIT 탈출구</text>
+            <!-- 7자리 디지털 키패드 -->
+            <rect x="795" y="255" width="74" height="54" rx="6" fill="#09090b" stroke="#f59e0b" stroke-width="2" />
+            <text x="832" y="278" text-anchor="middle" fill="#fbbf24" font-size="10" font-family="monospace">7-DIGITS</text>
+            <text x="832" y="296" text-anchor="middle" fill="#f87171" font-size="11" font-weight="bold">LOCKED</text>
+          </g>
+        </svg>
+      </div>
+    </div>
+  </main>
+
+  <!-- ================= [하단: 현장 조사 로그 & 소지품(인벤토리)] ================= -->
+  <footer class="relative z-40 border-t border-zinc-800 bg-zinc-950/95 px-3 sm:px-6 py-3">
+    <div class="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-3">
+      <!-- 내레이션 로그 -->
+      <div class="lg:col-span-8 rounded-xl border border-zinc-800 bg-zinc-900/75 p-3 flex flex-col justify-between min-h-[92px]">
+        <div class="flex items-center justify-between mb-1">
+          <span class="text-[11px] font-bold text-amber-400">📜 현장 탐색 기록</span>
+          <span id="log-time" class="text-[11px] text-zinc-500">00:00</span>
+        </div>
+        <p id="narration-text" class="text-xs sm:text-sm text-zinc-200 leading-relaxed font-serif-kr">
+          붉은 응접실에 들어섰습니다. 정면의 굳게 닫힌 문을 열면 두 번째 방과 연결됩니다. 깨진 거울, 멈춘 괘종시계, 피 묻은 일기장을 조사해 보세요.
+        </p>
+      </div>
+
+      <!-- 인벤토리 -->
+      <div class="lg:col-span-4 rounded-xl border border-zinc-800 bg-zinc-900/75 p-3">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-[11px] font-bold text-zinc-400">🎒 소지품 (클릭하여 장착)</span>
+          <span id="selected-item-text" class="text-[11px] text-amber-400 font-medium">선택 없음</span>
+        </div>
+        <div id="inventory-grid" class="grid grid-cols-3 gap-2"></div>
+      </div>
+    </div>
+  </footer>
+
+  <!-- ================= [공용 조사 / 퍼즐 모달] ================= -->
+  <div id="puzzle-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+    <div class="max-w-lg w-full rounded-2xl border border-zinc-700 bg-zinc-950 p-5 sm:p-6 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-zinc-800 pb-3 mb-4">
+        <h3 id="modal-title" class="font-serif-kr text-lg font-bold text-amber-400">조사</h3>
+        <button onclick="closeModal()" class="w-8 h-8 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer">
+          ✕
+        </button>
+      </div>
+      <div id="modal-body" class="text-sm text-zinc-300 space-y-4"></div>
+    </div>
+  </div>
+
+  <!-- ================= [탈출 성공 엔딩 모달] ================= -->
+  <div id="victory-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4 backdrop-blur-md">
+    <div class="max-w-lg w-full rounded-2xl border border-emerald-600/50 bg-zinc-950 p-6 sm:p-8 text-center shadow-2xl">
+      <div class="text-4xl mb-3">🌅🚪✨</div>
+      <span class="px-3 py-1 rounded-full bg-emerald-950 border border-emerald-700/60 text-emerald-400 text-xs font-bold">
+        ALL ROOMS CLEARED
+      </span>
+      <h2 class="font-serif-kr text-2xl sm:text-3xl font-bold text-zinc-100 mt-3 mb-2">
+        두 개의 방을 돌파하고 탈출했습니다!
+      </h2>
+      <p class="text-sm text-zinc-400 leading-relaxed mb-6">
+        붉은 응접실의 거울 트릭을 풀어 연결된 오르골 실험실로 진입하고, 좀비 분장 실험체가 지니고 있던 은빛 태엽으로 '반짝반짝 작은 별' 멜로디 암호를 완성해 무사히 탈출했습니다.
+      </p>
+
+      <div class="grid grid-cols-2 gap-3 bg-zinc-900 border border-zinc-800 rounded-xl p-4 mb-6">
+        <div>
+          <p class="text-xs text-zinc-500">탈출 소요 시간</p>
+          <p id="final-time" class="text-xl font-mono font-bold text-amber-400 mt-1">00:00</p>
+        </div>
+        <div>
+          <p class="text-xs text-zinc-500">힌트 사용 횟수</p>
+          <p id="final-hints" class="text-xl font-mono font-bold text-purple-400 mt-1">0회</p>
+        </div>
+      </div>
+
+      <button onclick="location.reload()" class="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm transition cursor-pointer">
+        처음부터 다시 플레이하기
+      </button>
+    </div>
+  </div>
+
+  <script>
+    /* =========================================================================
+       1. Web Audio API 합성 사운드 엔진 (효과음 + 공포 스팅 + 오르골 연주)
+       ========================================================================= */
+    class HauntedSoundEngine {
+      constructor() {
+        this.ctx = null;
+        this.enabled = true;
+        this.melodyTimers = [];
+      }
+
+      init() {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          this.ctx = new AudioCtx();
+        }
+        if (this.ctx.state === 'suspended') {
+          this.ctx.resume();
+        }
+      }
+
+      toggle() {
+        this.enabled = !this.enabled;
+        if (!this.enabled) this.stopMelody();
+        return this.enabled;
+      }
+
+      playClick(freq = 500, dur = 0.08) {
+        if (!this.enabled) return;
+        this.init();
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, now);
+        osc.frequency.exponentialRampToValueAtTime(140, now + dur);
+        gain.gain.setValueAtTime(0.15, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + dur);
+      }
+
+      // 귀신/좀비 조우 시 불협화음 공포 스팅 사운드
+      playHorrorSting(isMild = false) {
+        if (!this.enabled) return;
+        this.init();
+        const now = this.ctx.currentTime;
+        const freqs = isMild ? [220, 233.08] : [146.83, 155.56, 311.13, 622.25];
+        const peakGain = isMild ? 0.09 : 0.18;
+
+        freqs.forEach((f) => {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(f, now);
+          osc.frequency.linearRampToValueAtTime(f * 0.88, now + 0.9);
+
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(peakGain, now + 0.05);
+          gain.gain.exponentialRampToValueAtTime(0.0008, now + 1.0);
+
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 1.0);
+        });
+      }
+
+      // 문이 끼이익 열리며 잠금 해제되는 소리
+      playDoorCreakAndUnlock() {
+        if (!this.enabled) return;
+        this.init();
+        const now = this.ctx.currentTime;
+
+        // 1) 철제 자물쇠 해제 맑은 화음
+        [392, 493.88, 587.33].forEach((f, idx) => {
+          const t = now + idx * 0.09;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(f, t);
+          gain.gain.setValueAtTime(0.16, t);
+          gain.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(t);
+          osc.stop(t + 0.35);
+        });
+
+        // 2) 묵직한 문 끼이익 마찰음
+        const creakOsc = this.ctx.createOscillator();
+        const creakGain = this.ctx.createGain();
+        creakOsc.type = 'sawtooth';
+        creakOsc.frequency.setValueAtTime(115, now + 0.25);
+        creakOsc.frequency.linearRampToValueAtTime(78, now + 1.15);
+        creakGain.gain.setValueAtTime(0.001, now + 0.25);
+        creakGain.gain.linearRampToValueAtTime(0.11, now + 0.45);
+        creakGain.gain.exponentialRampToValueAtTime(0.001, now + 1.2);
+        creakOsc.connect(creakGain);
+        creakGain.connect(this.ctx.destination);
+        creakOsc.start(now + 0.25);
+        creakOsc.stop(now + 1.2);
+      }
+
+      playError() {
+        if (!this.enabled) return;
+        this.init();
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(130, now);
+        osc.frequency.linearRampToValueAtTime(92, now + 0.3);
+        gain.gain.setValueAtTime(0.18, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.32);
+      }
+
+      // 오르골 단일 음 재생
+      playMusicBoxTone(freq) {
+        if (!this.enabled) return;
+        this.init();
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const overtone = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        const overGain = this.ctx.createGain();
+
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now);
+
+        overtone.type = 'triangle';
+        overtone.frequency.setValueAtTime(freq * 2, now);
+        overGain.gain.setValueAtTime(0.05, now);
+        overGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
+
+        gain.gain.setValueAtTime(0.24, now);
+        gain.gain.exponentialRampToValueAtTime(0.0008, now + 1.0);
+
+        osc.connect(gain);
+        overtone.connect(overGain);
+        overGain.connect(gain);
+        gain.connect(this.ctx.destination);
+
+        osc.start(now);
+        overtone.start(now);
+        osc.stop(now + 1.0);
+        overtone.stop(now + 1.0);
+      }
+
+      stopMelody() {
+        this.melodyTimers.forEach(id => clearTimeout(id));
+        this.melodyTimers = [];
+        document.querySelectorAll('.note-bar').forEach(b => b.classList.remove('active'));
+      }
+
+      // '반짝반짝 작은 별' 첫 소절 (도-도-솔-솔-라-라-솔 -> 1155665)
+      playTwinkleMelody(onStep, onComplete) {
+        this.stopMelody();
+        const notes = [
+          { name: '도', num: 1, freq: 523.25 },
+          { name: '도', num: 1, freq: 523.25 },
+          { name: '솔', num: 5, freq: 783.99 },
+          { name: '솔', num: 5, freq: 783.99 },
+          { name: '라', num: 6, freq: 880.00 },
+          { name: '라', num: 6, freq: 880.00 },
+          { name: '솔', num: 5, freq: 783.99 }
+        ];
+        const stepMs = 630;
+        notes.forEach((n, idx) => {
+          const tid = setTimeout(() => {
+            this.playMusicBoxTone(n.freq);
+            if (onStep) onStep(idx, n);
+          }, idx * stepMs);
+          this.melodyTimers.push(tid);
+        });
+        const endId = setTimeout(() => {
+          if (onComplete) onComplete();
+        }, notes.length * stepMs + 200);
+        this.melodyTimers.push(endId);
+      }
+    }
+
+    const sound = new HauntedSoundEngine();
+
+    /* =========================================================================
+       2. 연극 분장 스타일 귀신 / 좀비 SVG 일러스트 생성기
+       ========================================================================= */
+    function getGhostMakeupSVG() {
+      return `
+        <svg viewBox="0 0 300 300" class="w-full h-full">
+          <!-- 푸른 안개 후광 -->
+          <circle cx="150" cy="150" r="120" fill="rgba(148, 163, 184, 0.16)" />
+          <!-- 흩날리는 검은 긴 머리카락 -->
+          <path d="M75,275 Q70,120 150,75 Q230,120 225,275 Q200,235 185,275 Q150,245 115,275 Q95,235 75,275 Z" fill="#09090b" />
+          <!-- 창백한 백분 분장 얼굴 -->
+          <ellipse cx="150" cy="155" rx="52" ry="66" fill="#e2e8f0" stroke="#64748b" stroke-width="2" />
+          <!-- 짙은 다크서클 분장 -->
+          <ellipse cx="130" cy="145" rx="14" ry="11" fill="#1e1b4b" opacity="0.85" />
+          <ellipse cx="170" cy="145" rx="14" ry="11" fill="#1e1b4b" opacity="0.85" />
+          <!-- 흰자위가 강조된 오싹한 눈동자 -->
+          <circle cx="130" cy="145" r="7" fill="#ffffff" />
+          <circle cx="170" cy="145" r="7" fill="#ffffff" />
+          <circle cx="130" cy="145" r="2.5" fill="#dc2626" />
+          <circle cx="170" cy="145" r="2.5" fill="#dc2626" />
+          <!-- 눈 밑 검은 눈물 분장 -->
+          <path d="M128,154 Q125,172 129,185 M172,154 Q175,172 171,185" stroke="#1e293b" stroke-width="2.5" fill="none" />
+          <!-- 찢어진 입술 분장 -->
+          <path d="M128,192 Q150,182 172,192 Q150,206 128,192 Z" fill="#450a0a" stroke="#7f1d1d" stroke-width="2" />
+        </svg>
+      `;
+    }
+
+    function getZombieMakeupSVG() {
+      return `
+        <svg viewBox="0 0 300 300" class="w-full h-full">
+          <!-- 붉은 경고 광원 -->
+          <circle cx="150" cy="150" r="125" fill="rgba(220, 38, 38, 0.2)" />
+          <!-- 찢어진 실험실 가운 -->
+          <path d="M65,295 L85,205 Q150,180 215,205 L235,295 Z" fill="#334155" stroke="#0f172a" stroke-width="3" />
+          <path d="M125,200 L150,260 L175,200" fill="#7f1d1d" />
+          <!-- 푸르스름하고 핏줄이 선 좀비 분장 얼굴 -->
+          <ellipse cx="150" cy="140" rx="54" ry="64" fill="#94a3b8" stroke="#334155" stroke-width="2.5" />
+          <!-- 이마와 뺨의 특수분장 봉합선(스티치) -->
+          <path d="M115,102 L145,112 M122,98 L120,108 M132,101 L130,111 M140,104 L138,114" stroke="#7f1d1d" stroke-width="2.5" />
+          <path d="M165,158 L192,168 M172,154 L169,165 M182,158 L179,169" stroke="#7f1d1d" stroke-width="2.5" />
+          <!-- 퀭한 눈구멍 & 붉은 동공 -->
+          <circle cx="130" cy="134" r="13" fill="#0f172a" />
+          <circle cx="170" cy="134" r="13" fill="#0f172a" />
+          <circle cx="130" cy="134" r="4.5" fill="#ef4444" />
+          <circle cx="170" cy="134" r="4.5" fill="#ef4444" />
+          <!-- 으르렁거리는 치아 & 입 분장 -->
+          <rect x="128" y="168" width="44" height="18" rx="6" fill="#18181b" stroke="#7f1d1d" stroke-width="2" />
+          <line x1="138" y1="168" x2="138" y2="186" stroke="#cbd5e1" stroke-width="2" />
+          <line x1="150" y1="168" x2="150" y2="186" stroke="#cbd5e1" stroke-width="2" />
+          <line x1="162" y1="168" x2="162" y2="186" stroke="#cbd5e1" stroke-width="2" />
+        </svg>
+      `;
+    }
+
+    /* =========================================================================
+       3. 게임 상태 및 진행 데이터
+       ========================================================================= */
+    const state = {
+      currentRoom: 0,
+      doorUnlocked: false,        // 방 1 -> 방 2 연결 문 잠금 해제 여부
+      mirrorScareShown: false,    // 거울 귀신 첫 조우 여부
+      zombieScareShown: false,    // 실험실 좀비 첫 조우 여부
+      windupAttached: false,      // 오르골에 은빛 태엽 장착 여부
+      scareMode: 'standard',      // 'standard' | 'mild'
+      flashlightOn: true,
+      inventory: [],
+      selectedItemId: null,
+      seconds: 0,
+      timerId: null,
+      hintsUsed: 0
+    };
+
+    function formatTime(sec) {
+      const m = String(Math.floor(sec / 60)).padStart(2, '0');
+      const s = String(sec % 60).padStart(2, '0');
+      return `${m}:${s}`;
+    }
+
+    function setLog(text) {
+      document.getElementById('narration-text').textContent = text;
+      document.getElementById('log-time').textContent = formatTime(state.seconds);
+    }
+
+    function triggerScreenShake() {
+      const el = document.getElementById('scene-wrapper');
+      el.classList.remove('shake-active');
+      void el.offsetWidth;
+      el.classList.add('shake-active');
+    }
+
+    // 귀신 또는 좀비 분장 놀람 연출 트리거
+    function triggerMakeupEncounter(type, captionText) {
+      const isMild = state.scareMode === 'mild';
+      sound.playHorrorSting(isMild);
+      if (!isMild) triggerScreenShake();
+
+      const overlay = document.getElementById('scare-overlay');
+      const card = document.getElementById('scare-card');
+      const slot = document.getElementById('scare-svg-slot');
+      const cap = document.getElementById('scare-caption');
+
+      slot.innerHTML = type === 'ghost' ? getGhostMakeupSVG() : getZombieMakeupSVG();
+      cap.textContent = captionText;
+
+      overlay.classList.remove('hidden');
+      card.classList.remove('scare-pop-anim');
+      void card.offsetWidth;
+      card.classList.add('scare-pop-anim');
+
+      setTimeout(() => {
+        overlay.classList.add('hidden');
+      }, 1650);
+    }
+
+    /* =========================================================================
+       4. 인벤토리 관리
+       ========================================================================= */
+    function addItem(item) {
+      if (state.inventory.some(i => i.id === item.id)) return;
+      state.inventory.push(item);
+      renderInventory();
+    }
+
+    function renderInventory() {
+      const grid = document.getElementById('inventory-grid');
+      grid.innerHTML = '';
+      for (let i = 0; i < 3; i++) {
+        const item = state.inventory[i];
+        const btn = document.createElement('button');
+        if (item) {
+          const selected = state.selectedItemId === item.id;
+          btn.className = `flex flex-col items-center justify-center p-2 rounded-lg border text-center transition cursor-pointer ${
+            selected
+              ? 'bg-amber-950/80 border-amber-400 text-amber-200 shadow-md'
+              : 'bg-zinc-950 border-zinc-700 text-zinc-300 hover:border-zinc-500'
+          }`;
+          btn.innerHTML = `
+            <span class="text-base mb-0.5">${item.icon}</span>
+            <span class="text-[11px] font-medium truncate w-full">${item.name}</span>
+          `;
+          btn.onclick = () => {
+            sound.playClick(580, 0.06);
+            if (state.selectedItemId === item.id) {
+              state.selectedItemId = null;
+              document.getElementById('selected-item-text').textContent = '선택 없음';
+            } else {
+              state.selectedItemId = item.id;
+              document.getElementById('selected-item-text').textContent = `장착됨: ${item.name}`;
+              setLog(`[소지품] '${item.name}'을(를) 손에 들었습니다. — ${item.desc}`);
+            }
+            renderInventory();
+          };
+        } else {
+          btn.className = 'flex items-center justify-center p-2 rounded-lg border border-dashed border-zinc-800 bg-zinc-950/40 text-zinc-600 text-[11px] min-h-[50px]';
+          btn.textContent = '빈 칸';
+          btn.disabled = true;
+        }
+        grid.appendChild(btn);
+      }
+    }
+
+    /* =========================================================================
+       5. 두 개의 방 연결 이동 & 문 열림 연출
+       ========================================================================= */
+    function updateRoomNavUI() {
+      const nav0 = document.getElementById('nav-room-0');
+      const nav1 = document.getElementById('nav-room-1');
+      const nav1Label = document.getElementById('nav-room-1-label');
+      const linkBadge = document.getElementById('door-link-icon');
+
+      if (state.doorUnlocked) {
+        linkBadge.textContent = '🔓 문 열림';
+        linkBadge.className = 'px-1.5 py-0.5 rounded bg-emerald-950/80 border border-emerald-600/60 text-emerald-300';
+        nav1Label.textContent = '🧪 방 2: 오르골 실험실';
+      }
+
+      if (state.currentRoom === 0) {
+        nav0.className = 'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer bg-amber-950/80 border-amber-500 text-amber-300';
+        nav1.className = state.doorUnlocked
+          ? 'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer bg-zinc-900 border-zinc-700 text-zinc-300 hover:bg-zinc-800'
+          : 'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition bg-zinc-900/60 border-zinc-800 text-zinc-500 cursor-not-allowed';
+      } else {
+        nav0.className = 'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer bg-zinc-900 border-zinc-700 text-zinc-300 hover:bg-zinc-800';
+        nav1.className = 'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer bg-emerald-950/80 border-emerald-500 text-emerald-300';
+      }
+    }
+
+    function tryMoveToRoom(roomIdx) {
+      if (roomIdx === 1 && !state.doorUnlocked) {
+        sound.playError();
+        setLog('방 1 정면의 연결 문이 아직 잠겨 있습니다. 먼저 4자리 자물쇠를 풀어 문을 여세요.');
+        return;
+      }
+      if (state.currentRoom === roomIdx) return;
+
+      sound.playClick(420, 0.08);
+      state.currentRoom = roomIdx;
+      document.getElementById('room-0').classList.toggle('hidden', roomIdx !== 0);
+      document.getElementById('room-1').classList.toggle('hidden', roomIdx !== 1);
+      updateRoomNavUI();
+
+      if (roomIdx === 1) {
+        setLog('연결 통로를 지나 두 번째 방 [버려진 오르골 실험실]에 들어왔습니다. 왼쪽 쇠창살 구석에서 수상한 인기척이 느껴집니다...');
+        // 방 2에 처음 진입할 때 좀비 분장 조우 이벤트 자동 발동!
+        if (!state.zombieScareShown) {
+          state.zombieScareShown = true;
+          setTimeout(() => {
+            triggerMakeupEncounter('zombie', '"그르르륵... 실험실의 오르골은 아무도 못 건드린다...!"');
+          }, 450);
+        }
+      } else {
+        setLog('열린 연결 문을 통해 첫 번째 방 [붉은 응접실]로 되돌아왔습니다.');
+      }
+    }
+
+    // 방 1 문 자물쇠 해제 후 문이 열리며 방 2로 걸어 들어가는 시퀀스
+    function playDoorOpenAndEnterRoom2() {
+      state.doorUnlocked = true;
+      sound.playDoorCreakAndUnlock();
+      closeModal();
+
+      // 자물쇠 숨기고 문짝 회전 애니메이션
+      document.getElementById('room1-padlock')?.classList.add('hidden');
+      document.getElementById('room1-door-leaf')?.classList.add('door-leaf-opening');
+      setLog('철컥! 자물쇠가 풀리고 육중한 연결 문이 끼이익 소리를 내며 열립니다!');
+
+      setTimeout(() => {
+        const transOverlay = document.getElementById('transition-overlay');
+        transOverlay.classList.remove('hidden');
+        setTimeout(() => {
+          transOverlay.classList.add('hidden');
+          tryMoveToRoom(1);
+        }, 1450);
+      }, 950);
+    }
+
+    /* =========================================================================
+       6. 모달 및 오브젝트 인터랙션
+       ========================================================================= */
+    function openModal(title, html) {
+      document.getElementById('modal-title').textContent = title;
+      document.getElementById('modal-body').innerHTML = html;
+      document.getElementById('puzzle-modal').classList.remove('hidden');
+    }
+
+    function closeModal() {
+      sound.stopMelody();
+      document.getElementById('puzzle-modal').classList.add('hidden');
+    }
+
+    function inspectObject(id) {
+      sound.playClick();
+
+      // ---------------- [ROOM 1: 붉은 응접실] ----------------
+      if (id === 'cracked-mirror') {
+        if (!state.mirrorScareShown) {
+          state.mirrorScareShown = true;
+          triggerMakeupEncounter('ghost', '"거울 속을 들여다보지 마라... 모든 진실은 거꾸로 비친다..."');
+        }
+        setLog('깨진 거울 표면에 피로 쓴 글씨가 나타났습니다: "거울 속에서는 04:20도 거꾸로 뒤집힌다."');
+        openModal('🪞 깨진 저주 거울', `
+          <div class="space-y-3">
+            <div class="p-3.5 rounded-xl bg-red-950/35 border border-red-800/50 text-center">
+              <p class="font-serif-kr text-base text-red-200 font-bold mb-1">
+                "거꾸로 비친 진실만이 두 번째 방의 문을 연다."
+              </p>
+              <p class="text-xs text-zinc-400">
+                거울 유리에 <span class="text-amber-300 font-mono font-bold">04:20 ➔ 02:40</span> 이라고 긁혀 있습니다.
+              </p>
+            </div>
+          </div>
+        `);
+      }
+
+      else if (id === 'grandfather-clock') {
+        setLog('멈춘 괘종시계입니다. 시계 바늘이 04시 20분을 가리킨 채 움직이지 않습니다.');
+        openModal('🕰️ 멈춘 괘종시계', `
+          <div class="p-4 rounded-xl bg-zinc-900 border border-zinc-800 text-center space-y-2">
+            <p class="text-xs text-zinc-400">시계 문자판이 멈춘 시각</p>
+            <p class="text-2xl font-mono font-bold text-amber-400">04 : 20</p>
+            <p class="text-xs text-zinc-400">하단 명판: <span class="text-zinc-200">"거울에 비춘 숫자를 순서대로 읽어라."</span></p>
+          </div>
+        `);
+      }
+
+      else if (id === 'parlor-table') {
+        setLog('협탁 위 피 묻은 일기장을 펼쳤습니다. 두 번째 방 실험실에 관한 경고가 적혀 있습니다.');
+        openModal('📖 피 묻은 일기장', `
+          <div class="space-y-3 font-serif-kr text-sm leading-relaxed text-zinc-200">
+            <p class="p-3.5 rounded-xl bg-zinc-900 border border-zinc-800">
+              "정면의 연결 문 너머에는 버려진 실험실이 있다. 문을 열려면 <span class="text-amber-300">괘종시계의 시각을 거울로 뒤집은 4자리 숫자</span>를 자물쇠에 맞춰야 한다.<br/><br/>
+              또한 실험실 구석에는 <span class="text-red-400">좀비 분장을 한 실험체</span>가 오르골의 태엽을 쥔 채 갇혀 있으니 조심해야 한다..."
+            </p>
+          </div>
+        `);
+      }
+
+      else if (id === 'connecting-door') {
+        if (state.doorUnlocked) {
+          tryMoveToRoom(1);
+          return;
+        }
+        openModal('🔒 제2실(실험실)로 이어지는 연결 문', `
+          <div class="space-y-4">
+            <p class="text-sm text-zinc-300">
+              이 문을 열면 두 번째 방 <span class="text-emerald-300 font-semibold">[버려진 오르골 실험실]</span>로 이동합니다.<br/>
+              4자리 자물쇠 비밀번호를 입력하세요.
+            </p>
+            <div class="flex justify-center">
+              <input id="room1-code-input" type="text" maxlength="4" inputmode="numeric" placeholder="0000"
+                class="w-40 text-center text-2xl font-mono tracking-[0.35em] py-2.5 px-3 rounded-xl bg-zinc-900 border border-zinc-700 text-amber-400 focus:outline-none focus:border-amber-500" />
+            </div>
+            <p id="room1-code-msg" class="text-center text-xs text-red-400 min-h-[16px]"></p>
+            <button onclick="verifyRoom1Door()" class="w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-bold text-sm transition cursor-pointer">
+              자물쇠 풀고 방 2로 들어가기
+            </button>
+          </div>
+        `);
+        setTimeout(() => document.getElementById('room1-code-input')?.focus(), 50);
+      }
+
+      // ---------------- [ROOM 2: 버려진 오르골 실험실] ----------------
+      else if (id === 'lab-zombie') {
+        sound.playHorrorSting(true);
+        addItem({
+          id: 'silver-windup',
+          name: '은빛 태엽',
+          icon: '⚙️',
+          desc: '좀비 실험체가 쥐고 있던 정교한 태엽. 중앙 테이블의 오르골에 꽂을 수 있다.'
+        });
+        setLog('좀비 분장 실험체가 낮게 신음하며 뒤로 물러났습니다! 바닥에 떨어진 [은빛 태엽]을 획득했습니다.');
+        openModal('🧟 묶여있는 좀비 실험체', `
+          <div class="space-y-3 text-center">
+            <div class="w-36 h-36 mx-auto">${getZombieMakeupSVG()}</div>
+            <p class="text-sm text-zinc-200 font-serif-kr">
+              창백한 피부와 꿰맨 상처 분장을 한 좀비 실험체가 쇠창살 뒤로 물러나며 손에 쥐고 있던 <span class="text-sky-300 font-bold">[은빛 태엽]</span>을 떨어뜨렸습니다!
+            </p>
+            <div class="p-2.5 rounded-lg bg-sky-950/40 border border-sky-700/50 text-sky-300 text-xs">
+              ✅ 소지품에 [⚙️ 은빛 태엽]이 추가되었습니다. 하단 소지품에서 클릭해 장착한 뒤 오르골을 조사하세요!
+            </div>
+          </div>
+        `);
+      }
+
+      else if (id === 'lab-board') {
+        setLog('칠판에 계이름 변환 규칙이 적혀 있습니다: 도=1, 레=2, 미=3, 파=4, 솔=5, 라=6, 시=7.');
+        openModal('📋 오르골 주파수 변환표', `
+          <div class="space-y-3">
+            <p class="text-xs sm:text-sm text-zinc-300">오르골에서 들리는 '반짝반짝 작은 별'의 첫 소절(7음)을 아래 표에 맞춰 숫자로 바꾸세요.</p>
+            <div class="grid grid-cols-7 gap-1.5 text-center font-mono">
+              <div class="p-2 rounded bg-zinc-900 border border-zinc-700"><div class="text-xs text-zinc-400">도</div><div class="text-amber-400 font-bold">1</div></div>
+              <div class="p-2 rounded bg-zinc-900 border border-zinc-700"><div class="text-xs text-zinc-400">레</div><div class="text-amber-400 font-bold">2</div></div>
+              <div class="p-2 rounded bg-zinc-900 border border-zinc-700"><div class="text-xs text-zinc-400">미</div><div class="text-amber-400 font-bold">3</div></div>
+              <div class="p-2 rounded bg-zinc-900 border border-zinc-700"><div class="text-xs text-zinc-400">파</div><div class="text-amber-400 font-bold">4</div></div>
+              <div class="p-2 rounded bg-zinc-900 border border-zinc-700"><div class="text-xs text-zinc-400">솔</div><div class="text-amber-400 font-bold">5</div></div>
+              <div class="p-2 rounded bg-zinc-900 border border-zinc-700"><div class="text-xs text-zinc-400">라</div><div class="text-amber-400 font-bold">6</div></div>
+              <div class="p-2 rounded bg-zinc-900 border border-zinc-700"><div class="text-xs text-zinc-400">시</div><div class="text-amber-400 font-bold">7</div></div>
+            </div>
+          </div>
+        `);
+      }
+
+      else if (id === 'music-box') {
+        if (!state.windupAttached) {
+          if (state.selectedItemId === 'silver-windup') {
+            state.windupAttached = true;
+            sound.playClick(720, 0.12);
+            setLog('오르골 옆면에 [은빛 태엽]을 꽂아 감았습니다! 이제 오르골의 멜로디를 재생할 수 있습니다.');
+          } else {
+            sound.playError();
+            setLog('오르골의 태엽이 빠져 있어 작동하지 않습니다. 좀비 실험체에게서 [은빛 태엽]을 얻어 소지품에서 선택한 뒤 클릭하세요.');
+            openModal('🎵 멈춰있는 오르골', `
+              <div class="text-center space-y-2">
+                <p class="text-amber-300 font-semibold">태엽 구멍이 비어 있습니다!</p>
+                <p class="text-xs sm:text-sm text-zinc-300">
+                  왼쪽 쇠창살의 <span class="text-red-300 font-bold">좀비 실험체</span>를 클릭해 <span class="text-sky-300 font-bold">[은빛 태엽]</span>을 얻은 뒤, 하단 소지품 창에서 태엽을 선택하고 다시 오르골을 클릭하세요.
+                </p>
+              </div>
+            `);
+            return;
+          }
+        }
+
+        openModal('🎵 저주받은 오르골 — 반짝반짝 작은 별', `
+          <div class="space-y-4">
+            <p class="text-xs sm:text-sm text-zinc-300">
+              태엽이 돌아가며 <span class="text-amber-300 font-semibold">'반짝반짝 작은 별' 첫 소절(7음)</span>이 연주됩니다. 들리는 계이름(<span class="font-mono text-amber-300">도=1 ~ 시=7</span>)을 7자리 숫자로 변환해 오른쪽 탈출구 키패드에 입력하세요!
+            </p>
+            <div class="p-3.5 rounded-xl bg-zinc-900 border border-zinc-800">
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-[11px] text-zinc-400">오르골 7음 음높이 파형</span>
+                <button id="play-melody-btn" onclick="playLabMusicBox()" class="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold cursor-pointer">
+                  ▶ 멜로디 다시 듣기
+                </button>
+              </div>
+              <div class="h-20 flex items-end justify-around gap-2 px-4 pt-4 pb-1 bg-zinc-950 rounded-lg border border-zinc-800">
+                <div id="mbar-0" class="note-bar w-6 bg-zinc-700 rounded-t" style="height: 22%;"></div>
+                <div id="mbar-1" class="note-bar w-6 bg-zinc-700 rounded-t" style="height: 22%;"></div>
+                <div id="mbar-2" class="note-bar w-6 bg-zinc-700 rounded-t" style="height: 68%;"></div>
+                <div id="mbar-3" class="note-bar w-6 bg-zinc-700 rounded-t" style="height: 68%;"></div>
+                <div id="mbar-4" class="note-bar w-6 bg-zinc-700 rounded-t" style="height: 86%;"></div>
+                <div id="mbar-5" class="note-bar w-6 bg-zinc-700 rounded-t" style="height: 86%;"></div>
+                <div id="mbar-6" class="note-bar w-6 bg-zinc-700 rounded-t" style="height: 68%;"></div>
+              </div>
+              <div class="flex justify-around px-4 mt-1 text-[10px] font-mono text-zinc-500">
+                <span>1음</span><span>2음</span><span>3음</span><span>4음</span><span>5음</span><span>6음</span><span>7음</span>
+              </div>
+            </div>
+          </div>
+        `);
+        setTimeout(() => playLabMusicBox(), 200);
+      }
+
+      else if (id === 'exit-door') {
+        openModal('🚪 실험실 외부 탈출문 (7자리 암호)', `
+          <div class="space-y-4">
+            <p class="text-sm text-zinc-300">
+              오르골의 <span class="text-amber-300 font-semibold">'반짝반짝 작은 별' 첫 소절(도-도-솔-솔-라-라-솔)</span>을 숫자로 변환한 <span class="text-white font-bold">7자리 암호</span>를 입력하세요.
+            </p>
+            <div class="flex justify-center">
+              <input id="exit-code-input" type="text" maxlength="7" inputmode="numeric" placeholder="7자리 숫자"
+                class="w-56 text-center text-xl font-mono tracking-[0.28em] py-2.5 px-3 rounded-xl bg-zinc-900 border border-zinc-700 text-emerald-400 focus:outline-none focus:border-emerald-500" />
+            </div>
+            <p id="exit-code-msg" class="text-center text-xs text-red-400 min-h-[16px]"></p>
+            <button onclick="verifyExitDoor()" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm transition cursor-pointer">
+              탈출문 잠금 해제하기
+            </button>
+          </div>
+        `);
+        setTimeout(() => document.getElementById('exit-code-input')?.focus(), 50);
+      }
+    }
+
+    /* =========================================================================
+       7. 퍼즐 정답 검증 & 오르골 재생 컨트롤
+       ========================================================================= */
+    function verifyRoom1Door() {
+      const val = (document.getElementById('room1-code-input')?.value || '').trim();
+      const msg = document.getElementById('room1-code-msg');
+      // 04:20을 거울에 반전시킨 0240
+      if (val === '0240') {
+        playDoorOpenAndEnterRoom2();
+      } else {
+        sound.playError();
+        triggerScreenShake();
+        msg.textContent = '비밀번호가 틀렸습니다. 시계의 04:20을 거울에 거꾸로 비춘 숫자(0240)를 입력해 보세요.';
+      }
+    }
+
+    function playLabMusicBox() {
+      const btn = document.getElementById('play-melody-btn');
+      if (btn) btn.textContent = '🎶 연주 중...';
+      sound.playTwinkleMelody(
+        (idx) => {
+          document.querySelectorAll('.note-bar').forEach(b => b.classList.remove('active'));
+          document.getElementById(`mbar-${idx}`)?.classList.add('active');
+        },
+        () => {
+          document.querySelectorAll('.note-bar').forEach(b => b.classList.remove('active'));
+          const b = document.getElementById('play-melody-btn');
+          if (b) b.textContent = '▶ 멜로디 다시 듣기';
+        }
+      );
+    }
+
+    function verifyExitDoor() {
+      const val = (document.getElementById('exit-code-input')?.value || '').trim();
+      const msg = document.getElementById('exit-code-msg');
+      // 도(1)-도(1)-솔(5)-솔(5)-라(6)-라(6)-솔(5) -> 1155665
+      if (val === '1155665') {
+        clearInterval(state.timerId);
+        sound.playDoorCreakAndUnlock();
+        closeModal();
+        document.getElementById('final-time').textContent = formatTime(state.seconds);
+        document.getElementById('final-hints').textContent = `${state.hintsUsed}회`;
+        document.getElementById('victory-modal').classList.remove('hidden');
+      } else {
+        sound.playError();
+        triggerScreenShake();
+        msg.textContent = '암호가 일치하지 않습니다. 도=1, 솔=5, 라=6 규칙으로 "도도솔솔라라솔" 7자리를 입력하세요.';
+      }
+    }
+
+    /* =========================================================================
+       8. 이벤트 바인딩 및 초기화
+       ========================================================================= */
+    window.addEventListener('mousemove', (e) => {
+      document.documentElement.style.setProperty('--mouse-x', `${e.clientX}px`);
+      document.documentElement.style.setProperty('--mouse-y', `${e.clientY}px`);
+    });
+
+    window.addEventListener('touchmove', (e) => {
+      if (e.touches?.[0]) {
+        document.documentElement.style.setProperty('--mouse-x', `${e.touches[0].clientX}px`);
+        document.documentElement.style.setProperty('--mouse-y', `${e.touches[0].clientY}px`);
+      }
+    }, { passive: true });
+
+    window.addEventListener('DOMContentLoaded', () => {
+      renderInventory();
+
+      document.getElementById('start-game-btn').addEventListener('click', () => {
+        sound.init();
+        sound.playClick(480, 0.1);
+        document.getElementById('intro-screen').classList.add('hidden');
+        state.timerId = setInterval(() => {
+          state.seconds++;
+          document.getElementById('timer-display').textContent = formatTime(state.seconds);
+        }, 1000);
+      });
+
+      document.getElementById('toggle-flashlight-btn').addEventListener('click', () => {
+        state.flashlightOn = !state.flashlightOn;
+        document.getElementById('flashlight-overlay').classList.toggle('off', !state.flashlightOn);
+        document.getElementById('flashlight-status').textContent = state.flashlightOn ? 'ON' : 'OFF';
+        sound.playClick();
+      });
+
+      document.getElementById('toggle-scare-mode-btn').addEventListener('click', () => {
+        state.scareMode = state.scareMode === 'standard' ? 'mild' : 'standard';
+        document.getElementById('scare-mode-label').textContent = state.scareMode === 'standard' ? '표준' : '순한맛';
+        sound.playClick();
+      });
+
+      document.getElementById('toggle-sound-btn').addEventListener('click', () => {
+        const on = sound.toggle();
+        document.getElementById('sound-icon').textContent = on ? '🔊' : '🔇';
+        const st = document.getElementById('sound-status');
+        st.textContent = on ? 'ON' : 'OFF';
+        st.className = on ? 'text-emerald-400' : 'text-zinc-500';
+      });
+
+      document.getElementById('open-hint-btn').addEventListener('click', () => {
+        state.hintsUsed++;
+        document.getElementById('hint-count-badge').textContent = state.hintsUsed;
+        sound.playClick(650, 0.08);
+
+        if (state.currentRoom === 0) {
+          openModal('💡 방 1 힌트 (붉은 응접실)', `
+            <p class="text-sm text-zinc-200 leading-relaxed">
+              1) 괘종시계는 <span class="text-amber-300 font-mono font-bold">04:20</span>에 멈춰 있습니다.<br/>
+              2) 깨진 거울의 단서대로 숫자를 거꾸로 뒤집으면 <span class="text-amber-300 font-mono font-bold">0240</span>이 됩니다. 정면 연결 문에 입력해 방 2로 이동하세요!
+            </p>
+          `);
+        } else {
+          openModal('💡 방 2 힌트 (버려진 오르골 실험실)', `
+            <p class="text-sm text-zinc-200 leading-relaxed">
+              1) 왼쪽 쇠창살의 <span class="text-red-300 font-bold">좀비 실험체</span>를 클릭해 <span class="text-sky-300 font-bold">[은빛 태엽]</span>을 얻고, 하단 소지품에서 태엽을 장착한 뒤 오르골을 클릭하세요.<br/>
+              2) 오르골 멜로디('반짝반짝 작은 별' 첫 소절: 도-도-솔-솔-라-라-솔)를 숫자로 바꾼 <span class="text-emerald-300 font-mono font-bold">1155665</span>를 오른쪽 탈출문에 입력하세요!
+            </p>
+          `);
+        }
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          if (document.getElementById('room1-code-input')) verifyRoom1Door();
+          else if (document.getElementById('exit-code-input')) verifyExitDoor();
+        } else if (e.key === 'Escape') {
+          closeModal();
+        }
+      });
+    });
+  </script>
+</body>
+</html>
