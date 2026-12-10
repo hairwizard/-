@@ -1,0 +1,1426 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>저주받은 오르골의 저택 — 귀신의 집 방탈출 시뮬레이터</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Noto Serif KR & Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Serif+KR:wght@400;600;700;900&display=swap" rel="stylesheet" />
+
+  <style>
+    :root {
+      --mouse-x: 50%;
+      --mouse-y: 50%;
+      --candle-glow: rgba(245, 158, 11, 0.22);
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+    }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #07070a;
+      color: #e4e4e7;
+      margin: 0;
+      overflow-x: hidden;
+    }
+
+    .font-serif-kr {
+      font-family: 'Noto Serif KR', serif;
+    }
+
+    /* 손전등 스포트라이트 어둠 오버레이 */
+    #flashlight-overlay {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 30;
+      background: radial-gradient(
+        circle 175px at var(--mouse-x) var(--mouse-y),
+        rgba(0, 0, 0, 0.04) 0%,
+        rgba(4, 4, 8, 0.65) 55%,
+        rgba(2, 2, 5, 0.94) 100%
+      );
+      transition: opacity 0.35s ease;
+    }
+
+    #flashlight-overlay.off {
+      opacity: 0;
+    }
+
+    /* 촛불 일렁임 애니메이션 */
+    @keyframes flicker {
+      0%, 100% { transform: scale(1) rotate(-1deg); opacity: 0.92; }
+      25% { transform: scale(1.06) rotate(1.5deg); opacity: 1; }
+      50% { transform: scale(0.95) rotate(-0.5deg); opacity: 0.82; }
+      75% { transform: scale(1.03) rotate(1deg); opacity: 0.96; }
+    }
+
+    .candle-flame {
+      transform-origin: bottom center;
+      animation: flicker 2.4s infinite ease-in-out;
+    }
+
+    /* 유령 부유 및 은은한 흔들림 */
+    @keyframes ghostFloat {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-7px); }
+    }
+
+    .ghost-float {
+      animation: ghostFloat 4s ease-in-out infinite;
+    }
+
+    /* 인터랙티브 오브젝트 호버 글로우 */
+    .interactive-obj {
+      cursor: pointer;
+      transition: transform 0.22s ease, filter 0.22s ease;
+    }
+
+    .interactive-obj:hover {
+      transform: scale(1.025);
+      filter: drop-shadow(0 0 12px rgba(251, 191, 36, 0.45));
+    }
+
+    .interactive-obj:active {
+      transform: scale(0.98);
+    }
+
+    /* 괘종시계 시계추 스윙 */
+    @keyframes pendulumSwing {
+      0%, 100% { transform: rotate(-14deg); }
+      50% { transform: rotate(14deg); }
+    }
+
+    .pendulum {
+      transform-origin: 50% 0%;
+      animation: pendulumSwing 2.2s ease-in-out infinite;
+    }
+
+    /* 먼지 파티클 */
+    @keyframes dustDrift {
+      0% { transform: translateY(0) translateX(0); opacity: 0; }
+      20% { opacity: 0.55; }
+      80% { opacity: 0.45; }
+      100% { transform: translateY(-90px) translateX(25px); opacity: 0; }
+    }
+
+    .dust-speck {
+      position: absolute;
+      background: rgba(254, 243, 199, 0.5);
+      border-radius: 9999px;
+      pointer-events: none;
+      animation: dustDrift linear infinite;
+    }
+
+    /* 오르골 시각화 바 활성화 */
+    .note-bar {
+      transition: height 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease;
+    }
+    .note-bar.active {
+      background-color: #f59e0b !important;
+      box-shadow: 0 0 14px rgba(245, 158, 11, 0.85);
+    }
+
+    /* 커스텀 스크롤바 */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0f0f14;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #27272a;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #3f3f46;
+    }
+
+    /* 화면 흔들림 (공포 이벤트/오답 시) */
+    @keyframes shakeScreen {
+      0%, 100% { transform: translateX(0); }
+      20% { transform: translateX(-6px); }
+      40% { transform: translateX(6px); }
+      60% { transform: translateX(-4px); }
+      80% { transform: translateX(4px); }
+    }
+    .shake {
+      animation: shakeScreen 0.35s ease-in-out;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between bg-[#07070a] text-zinc-200 selection:bg-amber-500/30">
+
+  <!-- 손전등 스포트라이트 레이어 -->
+  <div id="flashlight-overlay"></div>
+
+  <!-- 인트로(타이틀) 모달 오버레이 -->
+  <div id="intro-screen" class="fixed inset-0 z-50 flex items-center justify-center bg-black/95 p-4 backdrop-blur-md">
+    <div class="max-w-xl w-full rounded-2xl border border-zinc-800 bg-zinc-950/95 p-6 sm:p-8 shadow-2xl text-center relative overflow-hidden">
+      <div class="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-transparent via-amber-600 to-transparent"></div>
+      <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-950/50 border border-amber-800/50 text-amber-400 text-xs font-medium mb-4">
+        <span>🕯️ HAUNTED ESCAPE SIMULATOR</span>
+      </div>
+      <h1 class="font-serif-kr text-2xl sm:text-4xl font-bold text-zinc-100 tracking-tight mb-3">
+        저주받은 오르골의 저택
+      </h1>
+      <p class="text-sm sm:text-base text-zinc-400 leading-relaxed mb-6">
+        폭풍우를 피해 들어온 버려진 낡은 저택. 굳게 닫힌 현관문 뒤로 기괴한 오르골 선율이 울려 퍼집니다.<br />
+        <span class="text-amber-300/90">손전등 불빛</span>으로 방 안의 단서를 조사하고, <span class="text-amber-300/90">오르골의 멜로디</span>를 해독해 저택에서 탈출하세요.
+      </p>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-left text-xs text-zinc-400 bg-zinc-900/70 p-4 rounded-xl border border-zinc-800/80 mb-6">
+        <div class="flex items-start gap-2">
+          <span class="text-base">🔦</span>
+          <div>
+            <p class="font-semibold text-zinc-200">손전등 탐색</p>
+            <p>어둠 속 물건을 클릭해 단서와 열쇠를 찾으세요.</p>
+          </div>
+        </div>
+        <div class="flex items-start gap-2">
+          <span class="text-base">🎶</span>
+          <div>
+            <p class="font-semibold text-zinc-200">오르골 암호</p>
+            <p>들리는 계이름(도=1~시=7)을 숫자로 변환하세요.</p>
+          </div>
+        </div>
+        <div class="flex items-start gap-2">
+          <span class="text-base">🗝️</span>
+          <div>
+            <p class="font-semibold text-zinc-200">3단계 탈출</p>
+            <p>현관 홀 → 오르골 방 → 지하 봉인실 순으로 돌파합니다.</p>
+          </div>
+        </div>
+      </div>
+
+      <button id="start-game-btn" class="w-full py-3.5 px-6 rounded-xl bg-gradient-to-r from-amber-600 to-red-700 hover:from-amber-500 hover:to-red-600 text-white font-bold text-base shadow-lg shadow-amber-950/50 transition-all cursor-pointer">
+        저택 안으로 들어가기 (사운드 활성화)
+      </button>
+      <p class="text-[11px] text-zinc-500 mt-3">* 브라우저 내장 오디오 합성을 사용하므로 별도 음원 파일 없이 작동합니다.</p>
+    </div>
+  </div>
+
+  <!-- 상단 상태 바 (HUD) -->
+  <header class="relative z-40 border-b border-zinc-800/90 bg-zinc-950/90 backdrop-blur-md px-3 sm:px-6 py-2.5">
+    <div class="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2">
+      <!-- 현재 위치 및 진행도 -->
+      <div class="flex items-center gap-3">
+        <div class="flex items-center gap-1.5">
+          <span id="stage-badge" class="px-2.5 py-0.5 rounded-md text-xs font-bold bg-amber-950/80 text-amber-400 border border-amber-700/50">
+            STAGE 1 / 3
+          </span>
+          <h2 id="room-title" class="font-serif-kr font-bold text-sm sm:text-lg text-zinc-100">
+            1층 현관 홀 (Entrance Hall)
+          </h2>
+        </div>
+      </div>
+
+      <!-- 컨트롤 버튼 그룹 -->
+      <div class="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+        <!-- 타이머 -->
+        <div class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-xs sm:text-sm font-mono text-amber-300">
+          <span>⏱️</span>
+          <span id="timer-display">00:00</span>
+        </div>
+
+        <!-- 손전등 토글 -->
+        <button id="toggle-flashlight-btn" class="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-500/20 border border-amber-500/50 text-amber-300 hover:bg-amber-500/30 text-xs font-medium transition cursor-pointer" title="마우스 손전등 조명 효과 켜기/끄기">
+          <span>🔦</span>
+          <span class="hidden sm:inline">손전등</span>
+          <span id="flashlight-status" class="font-bold">ON</span>
+        </button>
+
+        <!-- 사운드 토글 -->
+        <button id="toggle-sound-btn" class="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-200 hover:bg-zinc-800 text-xs font-medium transition cursor-pointer" title="효과음 및 오르골 사운드 켜기/끄기">
+          <span id="sound-icon">🔊</span>
+          <span class="hidden sm:inline">사운드</span>
+          <span id="sound-status" class="font-bold text-emerald-400">ON</span>
+        </button>
+
+        <!-- 힌트 버튼 -->
+        <button id="open-hint-btn" class="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-purple-950/60 border border-purple-700/60 text-purple-300 hover:bg-purple-900/60 text-xs font-medium transition cursor-pointer">
+          <span>💡</span>
+          <span>힌트</span>
+          <span id="hint-count-badge" class="text-[11px] bg-purple-900/80 px-1.5 rounded-full">0</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 메인 인터랙티브 씬 영역 -->
+  <main class="relative flex-1 flex flex-col items-center justify-center px-3 sm:px-6 py-3 max-w-6xl w-full mx-auto">
+    <!-- 방 이동 내비게이션 탭 (해금된 방만 이동 가능) -->
+    <div class="w-full flex items-center justify-between gap-2 mb-2 z-20">
+      <div class="flex items-center gap-1.5 overflow-x-auto pb-1">
+        <button data-room="0" class="room-nav-btn px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer bg-amber-950/70 border-amber-600/70 text-amber-300">
+          1. 현관 홀
+        </button>
+        <button data-room="1" id="nav-room-1" disabled class="room-nav-btn px-3 py-1.5 rounded-lg text-xs font-semibold border transition bg-zinc-900/60 border-zinc-800 text-zinc-600 cursor-not-allowed">
+          🔒 2. 오르골 방
+        </button>
+        <button data-room="2" id="nav-room-2" disabled class="room-nav-btn px-3 py-1.5 rounded-lg text-xs font-semibold border transition bg-zinc-900/60 border-zinc-800 text-zinc-600 cursor-not-allowed">
+          🔒 3. 지하 봉인실
+        </button>
+      </div>
+      <div class="text-[11px] text-zinc-400 hidden md:block">
+        💡 화면 속 수상한 물건(시계, 초상화, 오르골, 자물쇠 등)을 클릭해 조사하세요.
+      </div>
+    </div>
+
+    <!-- 씬 컨테이너 (16:9 반응형 비율 유지) -->
+    <div id="scene-wrapper" class="relative w-full aspect-[16/10] sm:aspect-[16/9] max-h-[540px] rounded-2xl border border-zinc-800 bg-[#0c0c12] shadow-2xl overflow-hidden">
+      <!-- 먼지 입자 컨테이너 -->
+      <div id="dust-container" class="absolute inset-0 pointer-events-none z-10"></div>
+
+      <!-- ================= [SCENE 1: 현관 홀] ================= -->
+      <div id="scene-0" class="scene-view w-full h-full relative">
+        <svg viewBox="0 0 1000 560" class="w-full h-full object-cover" preserveAspectRatio="xMidYMid slice">
+          <defs>
+            <linearGradient id="wallGrad1" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#14131c" />
+              <stop offset="65%" stop-color="#1c1926" />
+              <stop offset="100%" stop-color="#0d0b12" />
+            </linearGradient>
+            <linearGradient id="floorGrad1" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#17120e" />
+              <stop offset="100%" stop-color="#090705" />
+            </linearGradient>
+            <radialGradient id="candleHalo" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="rgba(251, 191, 36, 0.35)" />
+              <stop offset="100%" stop-color="rgba(251, 191, 36, 0)" />
+            </radialGradient>
+          </defs>
+
+          <!-- 벽지 & 바닥 -->
+          <rect width="1000" height="430" fill="url(#wallGrad1)" />
+          <!-- 세로 스트라이프 벽지 무늬 -->
+          <g opacity="0.12" stroke="#6366f1" stroke-width="2">
+            <line x1="80" y1="0" x2="80" y2="430" />
+            <line x1="160" y1="0" x2="160" y2="430" />
+            <line x1="240" y1="0" x2="240" y2="430" />
+            <line x1="760" y1="0" x2="760" y2="430" />
+            <line x1="840" y1="0" x2="840" y2="430" />
+            <line x1="920" y1="0" x2="920" y2="430" />
+          </g>
+          <polygon points="0,430 1000,430 1000,560 0,560" fill="url(#floorGrad1)" />
+          <line x1="0" y1="430" x2="1000" y2="430" stroke="#2e241d" stroke-width="4" />
+
+          <!-- 중앙: 오르골 방으로 향하는 굳게 닫힌 나무 문 (자물쇠 포함) -->
+          <g id="obj-hall-door" class="interactive-obj" onclick="handleObjectClick('hall-door')">
+            <rect x="415" y="130" width="170" height="300" rx="8" fill="#1e1510" stroke="#3b281d" stroke-width="6" />
+            <rect x="430" y="145" width="140" height="285" rx="4" fill="#271b14" stroke="#140d09" stroke-width="2" />
+            <!-- 문 장식 패널 -->
+            <rect x="448" y="168" width="104" height="95" rx="3" fill="#1f150f" stroke="#3d2a1e" stroke-width="2" />
+            <rect x="448" y="285" width="104" height="115" rx="3" fill="#1f150f" stroke="#3d2a1e" stroke-width="2" />
+            <!-- 문 손잡이 & 4자리 자물쇠 -->
+            <circle cx="552" cy="282" r="8" fill="#b45309" />
+            <g id="hall-lock-visual">
+              <rect x="524" y="294" width="38" height="44" rx="5" fill="#3f3f46" stroke="#a1a1aa" stroke-width="2" />
+              <path d="M532,294 L532,282 A11,11 0 0,1 554,282 L554,294" fill="none" stroke="#d4d4d8" stroke-width="4" />
+              <text x="543" y="321" text-anchor="middle" fill="#fbbf24" font-size="11" font-weight="bold">LOCK</text>
+            </g>
+            <text x="500" y="116" text-anchor="middle" fill="#a1a1aa" font-size="13" font-family="Noto Serif KR">오르골 방 출입문</text>
+          </g>
+
+          <!-- 왼쪽: 오래된 괘종시계 -->
+          <g id="obj-clock" class="interactive-obj" onclick="handleObjectClick('clock')">
+            <rect x="115" y="115" width="110" height="315" rx="10" fill="#261911" stroke="#452c1e" stroke-width="4" />
+            <path d="M110,115 Q170,70 230,115 Z" fill="#332116" stroke="#452c1e" stroke-width="3" />
+            <!-- 시계 문자판 -->
+            <circle cx="170" cy="165" r="38" fill="#e7e5e4" stroke="#78350f" stroke-width="4" />
+            <text x="170" y="139" text-anchor="middle" fill="#1c1917" font-size="10" font-weight="bold">XII</text>
+            <text x="197" y="169" text-anchor="middle" fill="#1c1917" font-size="10" font-weight="bold">III</text>
+            <text x="170" y="198" text-anchor="middle" fill="#1c1917" font-size="10" font-weight="bold">VI</text>
+            <text x="142" y="169" text-anchor="middle" fill="#1c1917" font-size="10" font-weight="bold">IX</text>
+            <!-- 멈춰있는 시계 바늘 (3시 15분 -> 0315 힌트 연관) -->
+            <line x1="170" y1="165" x2="192" y2="165" stroke="#991b1b" stroke-width="3.5" stroke-linecap="round" />
+            <line x1="170" y1="165" x2="198" y2="165" stroke="#1c1917" stroke-width="2" stroke-linecap="round" />
+            <circle cx="170" cy="165" r="3.5" fill="#991b1b" />
+            <!-- 시계추 유리창 -->
+            <rect x="135" y="220" width="70" height="165" rx="4" fill="#120d0a" stroke="#573826" stroke-width="2" />
+            <g class="pendulum" style="transform-origin: 170px 225px;">
+              <line x1="170" y1="225" x2="170" y2="345" stroke="#d97706" stroke-width="3" />
+              <circle cx="170" cy="352" r="15" fill="#f59e0b" stroke="#92400e" stroke-width="2" />
+            </g>
+          </g>
+
+          <!-- 왼쪽 벽: 저주받은 초상화 -->
+          <g id="obj-portrait" class="interactive-obj" onclick="handleObjectClick('portrait')">
+            <rect x="275" y="140" width="95" height="125" rx="4" fill="#451a03" stroke="#92400e" stroke-width="5" />
+            <rect x="285" y="150" width="75" height="105" fill="#1c1917" />
+            <!-- 초상화 속 인물 실루엣 & 붉은 눈 -->
+            <circle cx="322" cy="188" r="18" fill="#57534e" />
+            <path d="M294,255 Q322,208 350,255 Z" fill="#292524" />
+            <circle cx="316" cy="186" r="2.2" fill="#ef4444" />
+            <circle cx="328" cy="186" r="2.2" fill="#ef4444" />
+            <!-- 액자 하단 명판 -->
+            <rect x="302" y="257" width="40" height="10" rx="2" fill="#b45309" />
+          </g>
+
+          <!-- 오른쪽: 촛대와 찢어진 일기장이 놓인 협탁 -->
+          <g id="obj-table" class="interactive-obj" onclick="handleObjectClick('table')">
+            <!-- 협탁 -->
+            <rect x="650" y="310" width="190" height="16" rx="3" fill="#291d15" stroke="#453023" stroke-width="2" />
+            <rect x="668" y="326" width="14" height="104" fill="#1f150f" />
+            <rect x="808" y="326" width="14" height="104" fill="#1f150f" />
+            <!-- 촛불 빛무리 -->
+            <circle cx="705" cy="255" r="55" fill="url(#candleHalo)" />
+            <!-- 촛대 3개 (단서 숫자 연관) -->
+            <rect x="685" y="298" width="40" height="12" rx="2" fill="#b45309" />
+            <rect x="690" y="272" width="6" height="26" fill="#fef3c7" />
+            <rect x="702" y="264" width="6" height="34" fill="#fef3c7" />
+            <rect x="714" y="275" width="6" height="23" fill="#fef3c7" />
+            <ellipse cx="693" cy="266" rx="3" ry="6" fill="#f59e0b" class="candle-flame" />
+            <ellipse cx="705" cy="258" rx="3.5" ry="7" fill="#fbbf24" class="candle-flame" />
+            <ellipse cx="717" cy="269" rx="3" ry="6" fill="#f59e0b" class="candle-flame" />
+
+            <!-- 찢어진 일기장 -->
+            <polygon points="750,308 815,303 822,310 755,312" fill="#e7e5e4" />
+            <rect x="756" y="297" width="56" height="12" rx="2" fill="#d6d3d1" stroke="#78716c" stroke-width="1" />
+            <line x1="762" y1="301" x2="804" y2="301" stroke="#57534e" stroke-width="1.5" />
+            <line x1="762" y1="305" x2="795" y2="305" stroke="#57534e" stroke-width="1.5" />
+          </g>
+
+          <!-- 오른쪽 벽: 금이 간 거울 -->
+          <g id="obj-mirror" class="interactive-obj" onclick="handleObjectClick('mirror')">
+            <ellipse cx="755" cy="175" rx="48" ry="68" fill="#1e293b" stroke="#78350f" stroke-width="6" />
+            <ellipse cx="755" cy="175" rx="41" ry="60" fill="#0f172a" />
+            <!-- 거울 속 희미한 반전 숫자 & 균열 -->
+            <path d="M735,130 L758,175 L742,215 M758,175 L782,162" stroke="#64748b" stroke-width="1.5" fill="none" />
+            <text x="755" y="182" text-anchor="middle" fill="#94a3b8" opacity="0.55" font-size="16" font-family="monospace" transform="scale(-1,1) translate(-1510,0)">07</text>
+          </g>
+        </svg>
+      </div>
+
+      <!-- ================= [SCENE 2: 저주받은 오르골 방] ================= -->
+      <div id="scene-1" class="scene-view hidden w-full h-full relative">
+        <svg viewBox="0 0 1000 560" class="w-full h-full object-cover" preserveAspectRatio="xMidYMid slice">
+          <defs>
+            <linearGradient id="wallGrad2" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#130f1d" />
+              <stop offset="70%" stop-color="#1e162e" />
+              <stop offset="100%" stop-color="#0b0812" />
+            </linearGradient>
+            <radialGradient id="moonlight" cx="50%" cy="30%" r="60%">
+              <stop offset="0%" stop-color="rgba(129, 140, 248, 0.22)" />
+              <stop offset="100%" stop-color="rgba(129, 140, 248, 0)" />
+            </radialGradient>
+          </defs>
+
+          <rect width="1000" height="430" fill="url(#wallGrad2)" />
+          <rect width="1000" height="430" fill="url(#moonlight)" />
+          <rect x="0" y="430" width="1000" height="130" fill="#110d17" />
+          <line x1="0" y1="430" x2="1000" y2="430" stroke="#2e233d" stroke-width="4" />
+
+          <!-- 창문 (달빛과 번개 느낌) -->
+          <g id="obj-window" class="interactive-obj" onclick="handleObjectClick('window')">
+            <rect x="110" y="95" width="150" height="210" rx="75" fill="#090d16" stroke="#312e81" stroke-width="6" />
+            <circle cx="195" cy="155" r="24" fill="#e0e7ff" opacity="0.8" />
+            <line x1="185" y1="95" x2="185" y2="305" stroke="#312e81" stroke-width="5" />
+            <line x1="110" y1="205" x2="260" y2="205" stroke="#312e81" stroke-width="5" />
+          </g>
+
+          <!-- 벽에 걸린 계이름 악보 석판 (도=1 ~ 시=7 규칙) -->
+          <g id="obj-score-board" class="interactive-obj" onclick="handleObjectClick('score-board')">
+            <rect x="330" y="90" width="340" height="135" rx="8" fill="#18181b" stroke="#713f12" stroke-width="4" />
+            <text x="500" y="122" text-anchor="middle" fill="#fbbf24" font-size="15" font-weight="bold" font-family="Noto Serif KR">
+              [ 별빛 오르골의 조율법 ]
+            </text>
+            <!-- 오선지 라인 -->
+            <g stroke="#52525b" stroke-width="1.2">
+              <line x1="355" y1="145" x2="645" y2="145" />
+              <line x1="355" y1="157" x2="645" y2="157" />
+              <line x1="355" y1="169" x2="645" y2="169" />
+              <line x1="355" y1="181" x2="645" y2="181" />
+              <line x1="355" y1="193" x2="645" y2="193" />
+            </g>
+            <text x="500" y="213" text-anchor="middle" fill="#e4e4e7" font-size="13" font-family="monospace">
+              도=1  레=2  미=3  파=4  솔=5  라=6  시=7
+            </text>
+          </g>
+
+          <!-- 중앙 제단 & 저주받은 오르골 (핵심 퍼즐 오브젝트) -->
+          <g id="obj-music-box" class="interactive-obj" onclick="handleObjectClick('music-box')">
+            <!-- 제단 테이블 -->
+            <rect x="390" y="345" width="220" height="18" rx="4" fill="#271c33" stroke="#4c3563" stroke-width="2" />
+            <polygon points="415,363 585,363 570,430 430,430" fill="#1b1324" />
+            <!-- 오르골 본체 -->
+            <rect x="445" y="295" width="110" height="50" rx="6" fill="#78350f" stroke="#f59e0b" stroke-width="2.5" />
+            <!-- 열린 오르골 뚜껑 -->
+            <polygon points="445,295 462,252 572,252 555,295" fill="#92400e" stroke="#fbbf24" stroke-width="2" />
+            <!-- 회전하는 금빛 실린더 & 발레리나/별 장식 -->
+            <rect x="472" y="275" width="56" height="14" rx="4" fill="#fcd34d" />
+            <polygon points="500,240 504,252 516,252 506,259 510,271 500,264 490,271 494,259 484,252 496,252" fill="#fef08a" class="ghost-float" />
+            <text x="500" y="388" text-anchor="middle" fill="#fbbf24" font-size="13" font-weight="bold">🎵 오르골 조사 및 암호 입력</text>
+          </g>
+
+          <!-- 오른쪽: 지하실로 내려가는 철문 -->
+          <g id="obj-basement-door" class="interactive-obj" onclick="handleObjectClick('basement-door')">
+            <rect x="745" y="155" width="150" height="275" rx="6" fill="#18181b" stroke="#3f3f46" stroke-width="5" />
+            <!-- 쇠창살 패턴 -->
+            <line x1="780" y1="155" x2="780" y2="430" stroke="#27272a" stroke-width="4" />
+            <line x1="820" y1="155" x2="820" y2="430" stroke="#27272a" stroke-width="4" />
+            <line x1="860" y1="155" x2="860" y2="430" stroke="#27272a" stroke-width="4" />
+            <rect x="792" y="275" width="56" height="32" rx="4" fill="#450a0a" stroke="#ef4444" stroke-width="2" />
+            <text x="820" y="295" text-anchor="middle" fill="#fca5a5" font-size="11" font-weight="bold">SEALED</text>
+            <text x="820" y="140" text-anchor="middle" fill="#a1a1aa" font-size="13" font-family="Noto Serif KR">지하 봉인실 입구</text>
+          </g>
+        </svg>
+      </div>
+
+      <!-- ================= [SCENE 3: 지하 봉인실 / 최종 탈출] ================= -->
+      <div id="scene-2" class="scene-view hidden w-full h-full relative">
+        <svg viewBox="0 0 1000 560" class="w-full h-full object-cover" preserveAspectRatio="xMidYMid slice">
+          <defs>
+            <linearGradient id="wallGrad3" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#09090b" />
+              <stop offset="75%" stop-color="#181214" />
+              <stop offset="100%" stop-color="#090708" />
+            </linearGradient>
+            <radialGradient id="ritualGlow" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="rgba(220, 38, 38, 0.25)" />
+              <stop offset="100%" stop-color="rgba(220, 38, 38, 0)" />
+            </radialGradient>
+          </defs>
+
+          <rect width="1000" height="440" fill="url(#wallGrad3)" />
+          <rect x="0" y="440" width="1000" height="120" fill="#0c0a09" />
+          <circle cx="500" cy="270" r="240" fill="url(#ritualGlow)" />
+
+          <!-- 벽면의 수리·논리 석판 단서 -->
+          <g id="obj-stone-tablet" class="interactive-obj" onclick="handleObjectClick('stone-tablet')">
+            <rect x="115" y="135" width="215" height="190" rx="8" fill="#1c1917" stroke="#57534e" stroke-width="4" />
+            <text x="222" y="168" text-anchor="middle" fill="#fca5a5" font-size="14" font-weight="bold" font-family="Noto Serif KR">
+              [ 봉인 해제의 서약 ]
+            </text>
+            <text x="222" y="198" text-anchor="middle" fill="#d6d3d1" font-size="12">1) 붉은 열쇠를 제단에 꽂아라</text>
+            <text x="222" y="224" text-anchor="middle" fill="#d6d3d1" font-size="12">2) 유령의 수열을 완성하라</text>
+            <text x="222" y="256" text-anchor="middle" fill="#fbbf24" font-size="15" font-family="monospace" font-weight="bold">
+              2 → 6 → 12 → 20 → [ ? ]
+            </text>
+            <text x="222" y="286" text-anchor="middle" fill="#a8a29e" font-size="11">
+              (차이가 +4, +6, +8씩 커지는 규칙)
+            </text>
+          </g>
+
+          <!-- 중앙: 최종 탈출 대문 & 봉인 제단 -->
+          <g id="obj-final-exit" class="interactive-obj" onclick="handleObjectClick('final-exit')">
+            <path d="M405,440 L405,165 A95,95 0 0,1 595,165 L595,440 Z" fill="#1c1917" stroke="#7f1d1d" stroke-width="6" />
+            <!-- 봉인 마법진 문양 -->
+            <circle cx="500" cy="255" r="56" fill="none" stroke="#dc2626" stroke-width="2.5" stroke-dasharray="8 4" />
+            <polygon points="500,205 543,280 457,280" fill="none" stroke="#f87171" stroke-width="2" />
+            <polygon points="500,305 543,230 457,230" fill="none" stroke="#f87171" stroke-width="2" />
+            <!-- 열쇠 구멍 & 최종 암호 장치 -->
+            <rect x="468" y="332" width="64" height="42" rx="6" fill="#09090b" stroke="#fbbf24" stroke-width="2" />
+            <text x="500" y="357" text-anchor="middle" fill="#fbbf24" font-size="12" font-weight="bold">ESCAPE</text>
+            <text x="500" y="105" text-anchor="middle" fill="#fca5a5" font-size="14" font-weight="bold" font-family="Noto Serif KR">
+              저택 외부로 향하는 봉인문
+            </text>
+          </g>
+
+          <!-- 오른쪽: 배회하는 유령의 그림자 -->
+          <g id="obj-ghost" class="interactive-obj ghost-float" onclick="handleObjectClick('ghost')">
+            <path d="M770,290 Q770,185 825,185 Q880,185 880,290 L865,278 L845,292 L825,276 L805,292 L785,278 Z" fill="rgba(228, 228, 231, 0.16)" stroke="rgba(228, 228, 231, 0.35)" stroke-width="2" />
+            <circle cx="810" cy="225" r="4" fill="#ef4444" />
+            <circle cx="840" cy="225" r="4" fill="#ef4444" />
+            <text x="825" y="322" text-anchor="middle" fill="#a1a1aa" font-size="12">저택의 원혼</text>
+          </g>
+        </svg>
+      </div>
+    </div>
+  </main>
+
+  <!-- 하단 패널: 조사 내레이션 로그 & 인벤토리 -->
+  <footer class="relative z-40 border-t border-zinc-800/90 bg-zinc-950/95 px-3 sm:px-6 py-3">
+    <div class="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-3">
+      <!-- 내레이션 메시지 로그 (8컬럼) -->
+      <div class="lg:col-span-8 rounded-xl border border-zinc-800 bg-zinc-900/70 p-3 flex flex-col justify-between min-h-[96px]">
+        <div class="flex items-center justify-between mb-1">
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-amber-400/90">📜 현장 조사 기록</span>
+          <span id="log-timestamp" class="text-[11px] text-zinc-500">탐색 대기 중</span>
+        </div>
+        <p id="narration-text" class="text-xs sm:text-sm text-zinc-200 leading-relaxed font-serif-kr">
+          어두운 현관 홀에 들어섰습니다. 촛불이 위태롭게 흔들리고 있습니다. 시계, 초상화, 협탁, 거울, 그리고 굳게 닫힌 문을 클릭해 단서를 찾아보세요.
+        </p>
+      </div>
+
+      <!-- 인벤토리 슬롯 (4컬럼) -->
+      <div class="lg:col-span-4 rounded-xl border border-zinc-800 bg-zinc-900/70 p-3">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">🎒 소지품 (클릭하여 선택)</span>
+          <span id="selected-item-label" class="text-[11px] text-amber-400 font-medium">선택된 아이템 없음</span>
+        </div>
+        <div id="inventory-grid" class="grid grid-cols-3 gap-2">
+          <!-- JS로 슬롯 동적 렌더링 -->
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <!-- ================= [공용 인터랙션 / 퍼즐 모달] ================= -->
+  <div id="puzzle-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+    <div class="max-w-lg w-full rounded-2xl border border-zinc-700 bg-zinc-950 p-5 sm:p-6 shadow-2xl relative">
+      <div class="flex items-center justify-between border-b border-zinc-800 pb-3 mb-4">
+        <h3 id="modal-title" class="font-serif-kr text-lg font-bold text-amber-400">오브젝트 조사</h3>
+        <button onclick="closeModal()" class="w-8 h-8 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer">
+          ✕
+        </button>
+      </div>
+      <div id="modal-body" class="text-sm text-zinc-300 space-y-4">
+        <!-- 모달 내부 콘텐츠 동적 주입 -->
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= [탈출 성공 엔딩 모달] ================= -->
+  <div id="victory-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4 backdrop-blur-md">
+    <div class="max-w-lg w-full rounded-2xl border border-amber-600/50 bg-zinc-950 p-6 sm:p-8 text-center shadow-2xl">
+      <div class="text-4xl mb-3">🌕🚪✨</div>
+      <span class="px-3 py-1 rounded-full bg-emerald-950 border border-emerald-700/60 text-emerald-400 text-xs font-bold">
+        ESCAPE COMPLETE
+      </span>
+      <h2 class="font-serif-kr text-2xl sm:text-3xl font-bold text-zinc-100 mt-3 mb-2">
+        저택 탈출에 성공했습니다!
+      </h2>
+      <p class="text-sm text-zinc-400 leading-relaxed mb-6">
+        저주받은 오르골의 선율과 지하 봉인실의 수열을 모두 해독하고 무사히 새벽빛이 비치는 저택 밖으로 빠져나왔습니다.
+      </p>
+
+      <div class="grid grid-cols-2 gap-3 bg-zinc-900/90 border border-zinc-800 rounded-xl p-4 mb-6">
+        <div>
+          <p class="text-xs text-zinc-500">총 소요 시간</p>
+          <p id="final-time" class="text-xl font-mono font-bold text-amber-400 mt-1">00:00</p>
+        </div>
+        <div>
+          <p class="text-xs text-zinc-500">사용한 힌트 횟수</p>
+          <p id="final-hints" class="text-xl font-mono font-bold text-purple-400 mt-1">0회</p>
+        </div>
+      </div>
+
+      <button onclick="resetGame()" class="w-full py-3 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-bold text-sm transition cursor-pointer">
+        처음부터 다시 플레이하기
+      </button>
+    </div>
+  </div>
+
+  <script>
+    /* =========================================================================
+       1. Web Audio API 사운드 엔진 (외부 파일 없이 실시간 합성음 생성)
+       ========================================================================= */
+    class HauntedAudioEngine {
+      constructor() {
+        this.ctx = null;
+        this.enabled = true;
+        this.isPlayingMelody = false;
+        this.melodyTimers = [];
+      }
+
+      init() {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          this.ctx = new AudioCtx();
+        }
+        if (this.ctx.state === 'suspended') {
+          this.ctx.resume();
+        }
+      }
+
+      toggle() {
+        this.enabled = !this.enabled;
+        if (!this.enabled) {
+          this.stopMelody();
+        }
+        return this.enabled;
+      }
+
+      // 기본 효과음: 클릭 / 자물쇠 딸깍
+      playClick(freq = 520, duration = 0.08) {
+        if (!this.enabled) return;
+        this.init();
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, now);
+        osc.frequency.exponentialRampToValueAtTime(140, now + duration);
+
+        gain.gain.setValueAtTime(0.16, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + duration);
+      }
+
+      // 오답 경고음
+      playError() {
+        if (!this.enabled) return;
+        this.init();
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(135, now);
+        osc.frequency.linearRampToValueAtTime(95, now + 0.32);
+
+        gain.gain.setValueAtTime(0.2, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.35);
+      }
+
+      // 문 열리는 / 퍼즐 해제 성공 사운드
+      playUnlock() {
+        if (!this.enabled) return;
+        this.init();
+        const notes = [330, 415.3, 493.88, 659.25];
+        notes.forEach((freq, idx) => {
+          const now = this.ctx.currentTime + idx * 0.11;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now);
+
+          gain.gain.setValueAtTime(0.18, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.45);
+        });
+      }
+
+      // 으스스한 유령 속삭임 / 바람 앰비언트 효과음
+      playSpookyWind() {
+        if (!this.enabled) return;
+        this.init();
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const lfo = this.ctx.createOscillator();
+        const lfoGain = this.ctx.createGain();
+        const mainGain = this.ctx.createGain();
+
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(190, now);
+        osc.frequency.linearRampToValueAtTime(130, now + 1.4);
+
+        lfo.frequency.value = 5.5;
+        lfoGain.gain.value = 18;
+        lfo.connect(lfoGain);
+        lfoGain.connect(osc.frequency);
+
+        mainGain.gain.setValueAtTime(0.001, now);
+        mainGain.gain.linearRampToValueAtTime(0.14, now + 0.35);
+        mainGain.gain.exponentialRampToValueAtTime(0.001, now + 1.5);
+
+        osc.connect(mainGain);
+        mainGain.connect(this.ctx.destination);
+
+        osc.start(now);
+        lfo.start(now);
+        osc.stop(now + 1.5);
+        lfo.stop(now + 1.5);
+      }
+
+      // 오르골 단일 음 재생 (맑고 약간 서늘한 벨/실로폰 배음)
+      playMusicBoxNote(freq) {
+        if (!this.enabled) return;
+        this.init();
+        const now = this.ctx.currentTime;
+
+        const osc1 = this.ctx.createOscillator();
+        const osc2 = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+
+        osc1.type = 'sine';
+        osc1.frequency.setValueAtTime(freq, now);
+
+        // 2배음 추가로 오르골 금속 핀 튕기는 느낌 구현
+        osc2.type = 'triangle';
+        osc2.frequency.setValueAtTime(freq * 2, now);
+
+        const subGain = this.ctx.createGain();
+        subGain.gain.setValueAtTime(0.06, now);
+        subGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.25);
+
+        gain.gain.setValueAtTime(0.24, now);
+        gain.gain.exponentialRampToValueAtTime(0.0008, now + 1.05);
+
+        osc1.connect(gain);
+        osc2.connect(subGain);
+        subGain.connect(gain);
+        gain.connect(this.ctx.destination);
+
+        osc1.start(now);
+        osc2.start(now);
+        osc1.stop(now + 1.05);
+        osc2.stop(now + 1.05);
+      }
+
+      stopMelody() {
+        this.melodyTimers.forEach(id => clearTimeout(id));
+        this.melodyTimers = [];
+        this.isPlayingMelody = false;
+        document.querySelectorAll('.note-bar').forEach(el => el.classList.remove('active'));
+      }
+
+      // '반짝반짝 작은 별' 첫 소절(도-도-솔-솔-라-라-솔 -> 1155665) 오르골 연주
+      playTwinkleFirstPhrase(onStepCallback, onFinishCallback) {
+        this.stopMelody();
+        this.isPlayingMelody = true;
+
+        // C5 장조 기준 주파수 (도=1, 솔=5, 라=6)
+        const sequence = [
+          { note: '도', num: 1, freq: 523.25 },
+          { note: '도', num: 1, freq: 523.25 },
+          { note: '솔', num: 5, freq: 783.99 },
+          { note: '솔', num: 5, freq: 783.99 },
+          { note: '라', num: 6, freq: 880.00 },
+          { note: '라', num: 6, freq: 880.00 },
+          { note: '솔', num: 5, freq: 783.99 }
+        ];
+
+        const tempoMs = 640; // 느리고 으스스한 오르골 템포
+
+        sequence.forEach((step, idx) => {
+          const tId = setTimeout(() => {
+            this.playMusicBoxNote(step.freq);
+            if (onStepCallback) onStepCallback(idx, step);
+          }, idx * tempoMs);
+          this.melodyTimers.push(tId);
+        });
+
+        const endTimer = setTimeout(() => {
+          this.isPlayingMelody = false;
+          if (onFinishCallback) onFinishCallback();
+        }, sequence.length * tempoMs + 200);
+        this.melodyTimers.push(endTimer);
+      }
+    }
+
+    const audio = new HauntedAudioEngine();
+
+    /* =========================================================================
+       2. 게임 상태 관리 (Game State)
+       ========================================================================= */
+    const gameState = {
+      started: false,
+      currentRoom: 0,
+      unlockedRooms: [true, false, false],
+      puzzlesSolved: {
+        hallDoor: false,     // 정답: 0315 (시계 3:15 또는 촛불3 + 일기장1 + 거울5 조합) -> 직관적 단서: 시계 03:15
+        musicBox: false,     // 정답: 1155665 (반짝반짝 작은 별 첫 소절 도도솔솔라라솔)
+        finalEscape: false   // 정답: 붉은 봉인 열쇠 사용 + 수열 30
+      },
+      cluesFound: {
+        clock: false,
+        portrait: false,
+        table: false,
+        mirror: false
+      },
+      inventory: [],         // { id, name, icon, desc }
+      selectedItemId: null,
+      elapsedSeconds: 0,
+      timerInterval: null,
+      flashlightOn: true,
+      hintsUsed: 0
+    };
+
+    /* =========================================================================
+       3. 초기화 및 환경 효과 (손전등, 먼지 파티클, 타이머)
+       ========================================================================= */
+    function createDustParticles() {
+      const container = document.getElementById('dust-container');
+      container.innerHTML = '';
+      for (let i = 0; i < 24; i++) {
+        const speck = document.createElement('div');
+        speck.className = 'dust-speck';
+        const size = Math.random() * 3 + 1.5;
+        speck.style.width = `${size}px`;
+        speck.style.height = `${size}px`;
+        speck.style.left = `${Math.random() * 100}%`;
+        speck.style.top = `${Math.random() * 100}%`;
+        speck.style.animationDuration = `${Math.random() * 7 + 6}s`;
+        speck.style.animationDelay = `${Math.random() * 5}s`;
+        container.appendChild(speck);
+      }
+    }
+
+    // 마우스 및 터치 이동에 따른 손전등 조명 위치 업데이트
+    function updateFlashlightPosition(clientX, clientY) {
+      document.documentElement.style.setProperty('--mouse-x', `${clientX}px`);
+      document.documentElement.style.setProperty('--mouse-y', `${clientY}px`);
+    }
+
+    window.addEventListener('mousemove', (e) => {
+      updateFlashlightPosition(e.clientX, e.clientY);
+    });
+
+    window.addEventListener('touchmove', (e) => {
+      if (e.touches && e.touches.length > 0) {
+        updateFlashlightPosition(e.touches[0].clientX, e.touches[0].clientY);
+      }
+    }, { passive: true });
+
+    function formatTime(sec) {
+      const m = String(Math.floor(sec / 60)).padStart(2, '0');
+      const s = String(sec % 60).padStart(2, '0');
+      return `${m}:${s}`;
+    }
+
+    function startTimer() {
+      if (gameState.timerInterval) clearInterval(gameState.timerInterval);
+      gameState.timerInterval = setInterval(() => {
+        gameState.elapsedSeconds++;
+        document.getElementById('timer-display').textContent = formatTime(gameState.elapsedSeconds);
+      }, 1000);
+    }
+
+    /* =========================================================================
+       4. UI & 로그 & 인벤토리 헬퍼 함수
+       ========================================================================= */
+    function setNarration(text) {
+      const el = document.getElementById('narration-text');
+      const ts = document.getElementById('log-timestamp');
+      el.textContent = text;
+      ts.textContent = `기록 시각 ${formatTime(gameState.elapsedSeconds)}`;
+    }
+
+    function triggerShake() {
+      const wrapper = document.getElementById('scene-wrapper');
+      wrapper.classList.remove('shake');
+      void wrapper.offsetWidth;
+      wrapper.classList.add('shake');
+    }
+
+    function addItem(item) {
+      if (gameState.inventory.some(i => i.id === item.id)) return;
+      gameState.inventory.push(item);
+      renderInventory();
+    }
+
+    function renderInventory() {
+      const grid = document.getElementById('inventory-grid');
+      grid.innerHTML = '';
+
+      for (let i = 0; i < 3; i++) {
+        const item = gameState.inventory[i];
+        const slot = document.createElement('button');
+        if (item) {
+          const isSelected = gameState.selectedItemId === item.id;
+          slot.className = `flex flex-col items-center justify-center p-2 rounded-lg border text-center transition cursor-pointer ${
+            isSelected
+              ? 'bg-amber-950/80 border-amber-400 text-amber-200 shadow-md shadow-amber-900/40'
+              : 'bg-zinc-950 border-zinc-700 text-zinc-300 hover:border-zinc-500'
+          }`;
+          slot.innerHTML = `
+            <span class="text-lg leading-none mb-1">${item.icon}</span>
+            <span class="text-[11px] font-medium truncate w-full">${item.name}</span>
+          `;
+          slot.onclick = () => {
+            audio.playClick(600, 0.06);
+            if (gameState.selectedItemId === item.id) {
+              gameState.selectedItemId = null;
+              document.getElementById('selected-item-label').textContent = '선택된 아이템 없음';
+            } else {
+              gameState.selectedItemId = item.id;
+              document.getElementById('selected-item-label').textContent = `선택됨: ${item.name}`;
+              setNarration(`[소지품] '${item.name}'을(를) 손에 들었습니다. — ${item.desc}`);
+            }
+            renderInventory();
+          };
+        } else {
+          slot.className = 'flex flex-col items-center justify-center p-2 rounded-lg border border-dashed border-zinc-800 bg-zinc-950/40 text-zinc-600 text-[11px] min-h-[54px]';
+          slot.textContent = '비어 있음';
+          slot.disabled = true;
+        }
+        grid.appendChild(slot);
+      }
+    }
+
+    function switchRoom(roomIdx) {
+      if (!gameState.unlockedRooms[roomIdx]) {
+        audio.playError();
+        setNarration('아직 잠겨 있어서 들어갈 수 없습니다.');
+        return;
+      }
+      audio.playClick(420, 0.08);
+      gameState.currentRoom = roomIdx;
+
+      document.querySelectorAll('.scene-view').forEach((el, idx) => {
+        el.classList.toggle('hidden', idx !== roomIdx);
+      });
+
+      const titles = [
+        '1층 현관 홀 (Entrance Hall)',
+        '2층 저주받은 오르골 방 (Music Box Room)',
+        '지하 봉인실 (Underground Sanctum)'
+      ];
+      document.getElementById('stage-badge').textContent = `STAGE ${roomIdx + 1} / 3`;
+      document.getElementById('room-title').textContent = titles[roomIdx];
+
+      document.querySelectorAll('.room-nav-btn').forEach((btn, idx) => {
+        if (!gameState.unlockedRooms[idx]) {
+          btn.disabled = true;
+          btn.className = 'room-nav-btn px-3 py-1.5 rounded-lg text-xs font-semibold border transition bg-zinc-900/60 border-zinc-800 text-zinc-600 cursor-not-allowed';
+        } else if (idx === roomIdx) {
+          btn.disabled = false;
+          btn.className = 'room-nav-btn px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer bg-amber-950/80 border-amber-500 text-amber-300';
+        } else {
+          btn.disabled = false;
+          btn.className = 'room-nav-btn px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer bg-zinc-900 border-zinc-700 text-zinc-300 hover:bg-zinc-800';
+        }
+      });
+    }
+
+    function openModal(title, htmlContent) {
+      document.getElementById('modal-title').textContent = title;
+      document.getElementById('modal-body').innerHTML = htmlContent;
+      document.getElementById('puzzle-modal').classList.remove('hidden');
+    }
+
+    function closeModal() {
+      audio.stopMelody();
+      document.getElementById('puzzle-modal').classList.add('hidden');
+    }
+
+    /* =========================================================================
+       5. 오브젝트 클릭 & 퍼즐 인터랙션 로직
+       ========================================================================= */
+    function handleObjectClick(objId) {
+      audio.playClick();
+
+      // -------------------- [STAGE 1: 현관 홀] --------------------
+      if (objId === 'clock') {
+        gameState.cluesFound.clock = true;
+        setNarration('오래된 괘종시계입니다. 시계 바늘이 3시 15분(03:15)에서 피처럼 붉게 굳어 멈춰 있습니다.');
+        openModal('🕰️ 멈춰버린 괘종시계', `
+          <div class="p-4 rounded-xl bg-zinc-900 border border-zinc-800 text-center space-y-2">
+            <p class="text-zinc-400 text-xs">시계 유리 안쪽에 붉은 글씨가 긁혀 있습니다.</p>
+            <p class="font-serif-kr text-lg text-amber-300 font-bold">"저주가 시작된 시각: 새벽 3시 15분"</p>
+            <p class="text-xs text-zinc-400">네 자리 숫자로 표기하면 <span class="text-amber-400 font-mono font-bold">0 3 1 5</span> 가 될 것 같습니다.</p>
+          </div>
+        `);
+      }
+
+      else if (objId === 'portrait') {
+        gameState.cluesFound.portrait = true;
+        audio.playSpookyWind();
+        setNarration('초상화 속 저택 주인의 붉은 눈동자가 당신을 쫓아오는 듯합니다. 액자 밑에 쪽지가 끼워져 있습니다.');
+        openModal('🖼️ 저택 주인의 초상화', `
+          <div class="space-y-3">
+            <p class="font-serif-kr text-zinc-200 leading-relaxed">
+              액자 틈에서 누렇게 바랜 메모를 발견했습니다:
+            </p>
+            <blockquote class="p-3.5 rounded-xl bg-red-950/30 border border-red-900/50 text-red-200 font-serif-kr text-sm">
+              "밤마다 2층 오르골 방에서 들려오는 자장가 소리가 멈추지 않는다. 문을 잠근 자물쇠는 <span class="underline text-amber-300">시계가 멈춘 시각(4자리)</span>으로만 열린다."
+            </blockquote>
+          </div>
+        `);
+      }
+
+      else if (objId === 'table') {
+        gameState.cluesFound.table = true;
+        addItem({
+          id: 'torn-page',
+          name: '찢어진 악보 조각',
+          icon: '📜',
+          desc: '도=1, 레=2, 미=3, 파=4, 솔=5, 라=6, 시=7 이라고 적힌 낡은 종이.'
+        });
+        setNarration('협탁 위에서 세 개의 촛불 옆에 놓인 [찢어진 악보 조각]을 획득했습니다!');
+        openModal('🕯️ 협탁과 찢어진 악보 조각', `
+          <div class="space-y-3">
+            <p class="text-zinc-300">촛불이 일렁이는 협탁 위에서 찢어진 종이 한 장을 챙겼습니다. (소지품에 추가됨)</p>
+            <div class="p-3 rounded-xl bg-zinc-900 border border-amber-700/40 font-mono text-center text-amber-300 text-sm">
+              도=1 · 레=2 · 미=3 · 파=4 · 솔=5 · 라=6 · 시=7
+            </div>
+            <p class="text-xs text-zinc-400">2층 오르골 방의 음악 암호를 풀 때 결정적인 단서가 될 것입니다.</p>
+          </div>
+        `);
+      }
+
+      else if (objId === 'mirror') {
+        gameState.cluesFound.mirror = true;
+        audio.playSpookyWind();
+        setNarration('금이 간 거울 속에 누군가의 그림자가 스쳐 지나갑니다. 유리 표면에 흐릿하게 "07"이라는 숫자가 반전되어 비칩니다.');
+        openModal('🪞 금이 간 거울', `
+          <div class="p-4 rounded-xl bg-zinc-900 border border-zinc-800 text-center space-y-2">
+            <p class="text-zinc-300">거울 뒤편에 작은 메모가 붙어 있습니다.</p>
+            <p class="text-xs text-zinc-400">"현관 홀 문의 자물쇠는 시계의 시각을, 위층 오르골은 7음의 자장가를 따른다."</p>
+          </div>
+        `);
+      }
+
+      else if (objId === 'hall-door') {
+        if (gameState.puzzlesSolved.hallDoor) {
+          switchRoom(1);
+          return;
+        }
+        openModal('🔒 오르골 방 출입문 (4자리 자물쇠)', `
+          <div class="space-y-4">
+            <p class="text-zinc-300 text-sm">
+              2층 오르골 방으로 올라가는 문이 4자리 숫자 자물쇠로 굳게 잠겨 있습니다.
+            </p>
+            <div class="flex items-center justify-center gap-2">
+              <input id="hall-code-input" type="text" maxlength="4" inputmode="numeric" placeholder="0000"
+                class="w-40 text-center text-2xl font-mono tracking-[0.4em] py-2.5 px-3 rounded-xl bg-zinc-900 border border-zinc-700 text-amber-400 focus:outline-none focus:border-amber-500" />
+            </div>
+            <p id="hall-code-msg" class="text-center text-xs text-red-400 min-h-[16px]"></p>
+            <button onclick="checkHallDoorCode()" class="w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-bold text-sm transition cursor-pointer">
+              자물쇠 해제 시도
+            </button>
+          </div>
+        `);
+        setTimeout(() => document.getElementById('hall-code-input')?.focus(), 50);
+      }
+
+      // -------------------- [STAGE 2: 저주받은 오르골 방] --------------------
+      else if (objId === 'window') {
+        audio.playSpookyWind();
+        setNarration('창밖으로 붉은 달빛이 비칩니다. 창틀에 "첫 소절 7음의 별빛이 지하의 봉인을 연다"고 적혀 있습니다.');
+      }
+
+      else if (objId === 'score-board') {
+        setNarration('벽면 석판에 계이름 변환 규칙이 새겨져 있습니다: 도=1, 레=2, 미=3, 파=4, 솔=5, 라=6, 시=7.');
+        openModal('🎼 별빛 오르골의 조율법', `
+          <div class="space-y-3">
+            <p class="text-zinc-300">오르골의 실린더 핀이 튕기는 음높이를 아래 규칙에 따라 숫자로 바꾸세요.</p>
+            <div class="grid grid-cols-7 gap-1.5 text-center font-mono">
+              <div class="p-2 rounded-lg bg-zinc-900 border border-zinc-700"><div class="text-xs text-zinc-400">도</div><div class="text-amber-400 font-bold">1</div></div>
+              <div class="p-2 rounded-lg bg-zinc-900 border border-zinc-700"><div class="text-xs text-zinc-400">레</div><div class="text-amber-400 font-bold">2</div></div>
+              <div class="p-2 rounded-lg bg-zinc-900 border border-zinc-700"><div class="text-xs text-zinc-400">미</div><div class="text-amber-400 font-bold">3</div></div>
+              <div class="p-2 rounded-lg bg-zinc-900 border border-zinc-700"><div class="text-xs text-zinc-400">파</div><div class="text-amber-400 font-bold">4</div></div>
+              <div class="p-2 rounded-lg bg-zinc-900 border border-zinc-700"><div class="text-xs text-zinc-400">솔</div><div class="text-amber-400 font-bold">5</div></div>
+              <div class="p-2 rounded-lg bg-zinc-900 border border-zinc-700"><div class="text-xs text-zinc-400">라</div><div class="text-amber-400 font-bold">6</div></div>
+              <div class="p-2 rounded-lg bg-zinc-900 border border-zinc-700"><div class="text-xs text-zinc-400">시</div><div class="text-amber-400 font-bold">7</div></div>
+            </div>
+            <p class="text-xs text-zinc-400">* 팁: 익숙한 동요 <span class="text-amber-300">'반짝반짝 작은 별'</span>의 첫 소절(7음)을 떠올려 보세요!</p>
+          </div>
+        `);
+      }
+
+      else if (objId === 'music-box') {
+        if (gameState.puzzlesSolved.musicBox) {
+          setNarration('오르골의 저주가 이미 풀려 있습니다. 지하 봉인실 입구가 열려 있습니다.');
+          return;
+        }
+        openModal('🎵 저주받은 오르골 — 멜로디 암호 해독', `
+          <div class="space-y-4">
+            <p class="text-xs sm:text-sm text-zinc-300 leading-relaxed">
+              오르골 태엽을 감아 연주되는 <span class="text-amber-300 font-semibold">첫 소절 7음('반짝반짝 작은 별')</span>을 듣고,
+              계이름(<span class="font-mono text-amber-300">도=1, 레=2, 미=3, 파=4, 솔=5, 라=6, 시=7</span>)에 해당하는 <span class="text-white font-bold">7자리 숫자</span>를 입력하세요.
+            </p>
+
+            <!-- 음높이 시각화 실린더 바 (청각 보조 및 몰입 연출) -->
+            <div class="p-3.5 rounded-xl bg-zinc-900 border border-zinc-800">
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-[11px] text-zinc-400">오르골 실린더 핀 진동 파형 (7음)</span>
+                <button id="play-musicbox-btn" onclick="triggerMusicBoxPlay()" class="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold flex items-center gap-1.5 transition cursor-pointer">
+                  <span>▶</span> <span>오르골 재생하기</span>
+                </button>
+              </div>
+              <div class="h-20 flex items-end justify-around gap-2 px-4 pt-4 pb-1 bg-zinc-950 rounded-lg border border-zinc-800/80">
+                <!-- 도(1), 도(1), 솔(5), 솔(5), 라(6), 라(6), 솔(5) 높낮이 시각화 -->
+                <div id="bar-0" class="note-bar w-6 bg-zinc-700 rounded-t" style="height: 22%;" title="1번째 음"></div>
+                <div id="bar-1" class="note-bar w-6 bg-zinc-700 rounded-t" style="height: 22%;" title="2번째 음"></div>
+                <div id="bar-2" class="note-bar w-6 bg-zinc-700 rounded-t" style="height: 68%;" title="3번째 음"></div>
+                <div id="bar-3" class="note-bar w-6 bg-zinc-700 rounded-t" style="height: 68%;" title="4번째 음"></div>
+                <div id="bar-4" class="note-bar w-6 bg-zinc-700 rounded-t" style="height: 86%;" title="5번째 음"></div>
+                <div id="bar-5" class="note-bar w-6 bg-zinc-700 rounded-t" style="height: 86%;" title="6번째 음"></div>
+                <div id="bar-6" class="note-bar w-6 bg-zinc-700 rounded-t" style="height: 68%;" title="7번째 음"></div>
+              </div>
+              <div class="flex justify-around px-4 mt-1 text-[10px] font-mono text-zinc-500">
+                <span>1음</span><span>2음</span><span>3음</span><span>4음</span><span>5음</span><span>6음</span><span>7음</span>
+              </div>
+            </div>
+
+            <div class="flex flex-col items-center gap-2">
+              <input id="musicbox-code-input" type="text" maxlength="7" inputmode="numeric" placeholder="7자리 숫자 입력"
+                class="w-56 text-center text-xl font-mono tracking-[0.28em] py-2.5 px-3 rounded-xl bg-zinc-900 border border-zinc-700 text-amber-400 focus:outline-none focus:border-amber-500" />
+              <p id="musicbox-code-msg" class="text-xs text-red-400 min-h-[16px]"></p>
+            </div>
+
+            <button onclick="checkMusicBoxCode()" class="w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-bold text-sm transition cursor-pointer">
+              오르골 암호 입력 확인
+            </button>
+          </div>
+        `);
+        // 모달 열릴 때 자동으로 한 번 오르골 재생
+        setTimeout(() => triggerMusicBoxPlay(), 250);
+      }
+
+      else if (objId === 'basement-door') {
+        if (gameState.puzzlesSolved.musicBox) {
+          switchRoom(2);
+        } else {
+          audio.playError();
+          setNarration('지하 봉인실로 내려가는 철문이 굳게 잠겨 있습니다. 먼저 방 중앙의 [저주받은 오르골] 암호를 풀어야 합니다.');
+        }
+      }
+
+      // -------------------- [STAGE 3: 지하 봉인실] --------------------
+      else if (objId === 'stone-tablet') {
+        setNarration('석판에 적힌 수열 퍼즐: 2 → 6 → 12 → 20 → [ ? ]. 이웃한 두 수의 차이가 +4, +6, +8씩 증가합니다.');
+        openModal('🪨 봉인 해제의 서약 (논리 수열)', `
+          <div class="space-y-3">
+            <p class="text-zinc-300 text-sm leading-relaxed">
+              지하 봉인문을 열기 위해서는 두 가지 조건이 필요합니다:
+            </p>
+            <ul class="list-disc list-inside text-xs sm:text-sm text-zinc-300 space-y-1.5 bg-zinc-900 p-3.5 rounded-xl border border-zinc-800">
+              <li>소지품에서 <span class="text-red-400 font-bold">[붉은 봉인 열쇠]</span>를 선택한 상태로 봉인문을 클릭할 것</li>
+              <li>아래 수열의 빈칸에 들어갈 <span class="text-amber-300 font-bold">두 자리 숫자</span>를 입력할 것</li>
+            </ul>
+            <div class="p-3 rounded-xl bg-zinc-950 border border-amber-800/40 text-center font-mono text-base text-amber-300">
+              2 &nbsp;→&nbsp; 6 &nbsp;→&nbsp; 12 &nbsp;→&nbsp; 20 &nbsp;→&nbsp; <span class="text-white underline">[ ? ]</span>
+            </div>
+            <p class="text-xs text-zinc-400 text-center">힌트: 2(+4)=6, 6(+6)=12, 12(+8)=20, 다음은 20에 얼마를 더해야 할까요?</p>
+          </div>
+        `);
+      }
+
+      else if (objId === 'ghost') {
+        audio.playSpookyWind();
+        setNarration('저택의 원혼이 낮게 속삭입니다... "오르골에서 얻은 붉은 열쇠를 손에 쥐고, 20 다음의 숫자를 바쳐라..."');
+      }
+
+      else if (objId === 'final-exit') {
+        const hasKeyEquipped = gameState.selectedItemId === 'red-key';
+        if (!hasKeyEquipped) {
+          audio.playError();
+          triggerShake();
+          setNarration('봉인문의 열쇠 구멍이 붉게 빛납니다! 하단 소지품 창에서 [붉은 봉인 열쇠]를 먼저 클릭해 선택한 뒤 문을 조사하세요.');
+          openModal('🚪 봉인된 탈출문', `
+            <div class="space-y-3 text-center">
+              <p class="text-red-400 font-semibold">열쇠가 장착되지 않았습니다!</p>
+              <p class="text-xs sm:text-sm text-zinc-300">
+                화면 하단 <span class="text-amber-300 font-bold">[소지품]</span> 슬롯에서 <span class="text-red-300 font-bold">🗝️ 붉은 봉인 열쇠</span>를 클릭해 선택한 상태로 다시 봉인문을 클릭해 주세요.
+              </p>
+            </div>
+          `);
+          return;
+        }
+
+        openModal('🔓 최종 탈출문 — 봉인 해제', `
+          <div class="space-y-4">
+            <div class="p-3 rounded-xl bg-emerald-950/40 border border-emerald-700/50 text-emerald-300 text-xs text-center">
+              ✅ [붉은 봉인 열쇠]가 열쇠 구멍에 정확히 맞물렸습니다!
+            </div>
+            <p class="text-sm text-zinc-300 text-center">
+              마지막으로 석판의 수열 <span class="font-mono text-amber-300 font-bold">2 → 6 → 12 → 20 → [ ? ]</span> 의 정답을 입력하세요.
+            </p>
+            <div class="flex justify-center">
+              <input id="final-code-input" type="text" maxlength="2" inputmode="numeric" placeholder="??"
+                class="w-32 text-center text-2xl font-mono tracking-widest py-2.5 px-3 rounded-xl bg-zinc-900 border border-zinc-700 text-amber-400 focus:outline-none focus:border-amber-500" />
+            </div>
+            <p id="final-code-msg" class="text-center text-xs text-red-400 min-h-[16px]"></p>
+            <button onclick="checkFinalEscapeCode()" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-600 to-red-700 hover:from-amber-500 hover:to-red-600 text-white font-bold text-sm transition cursor-pointer">
+              봉인 해제 및 저택 탈출하기
+            </button>
+          </div>
+        `);
+        setTimeout(() => document.getElementById('final-code-input')?.focus(), 50);
+      }
+    }
+
+    /* =========================================================================
+       6. 퍼즐 정답 검증 로직
+       ========================================================================= */
+    function checkHallDoorCode() {
+      const val = (document.getElementById('hall-code-input')?.value || '').trim();
+      const msgEl = document.getElementById('hall-code-msg');
+
+      if (val === '0315') {
+        gameState.puzzlesSolved.hallDoor = true;
+        gameState.unlockedRooms[1] = true;
+        audio.playUnlock();
+        closeModal();
+        setNarration('철컥! 자물쇠가 풀리며 2층 [저주받은 오르골 방]으로 향하는 문이 열렸습니다.');
+        switchRoom(1);
+      } else {
+        audio.playError();
+        triggerShake();
+        msgEl.textContent = '비밀번호가 맞지 않습니다. 왼쪽 괘종시계가 멈춘 시각(03:15)을 확인해 보세요.';
+      }
+    }
+
+    function triggerMusicBoxPlay() {
+      const btn = document.getElementById('play-musicbox-btn');
+      if (btn) {
+        btn.innerHTML = '<span>🎶</span> <span>연주 중...</span>';
+      }
+      audio.playTwinkleFirstPhrase(
+        (idx) => {
+          document.querySelectorAll('.note-bar').forEach(b => b.classList.remove('active'));
+          const activeBar = document.getElementById(`bar-${idx}`);
+          if (activeBar) activeBar.classList.add('active');
+        },
+        () => {
+          document.querySelectorAll('.note-bar').forEach(b => b.classList.remove('active'));
+          const b = document.getElementById('play-musicbox-btn');
+          if (b) b.innerHTML = '<span>▶</span> <span>다시 듣기</span>';
+        }
+      );
+    }
+
+    function checkMusicBoxCode() {
+      const val = (document.getElementById('musicbox-code-input')?.value || '').trim();
+      const msgEl = document.getElementById('musicbox-code-msg');
+
+      // 반짝반짝 작은 별 첫 소절: 도(1)-도(1)-솔(5)-솔(5)-라(6)-라(6)-솔(5) -> 1155665
+      if (val === '1155665') {
+        gameState.puzzlesSolved.musicBox = true;
+        gameState.unlockedRooms[2] = true;
+        audio.playUnlock();
+        addItem({
+          id: 'red-key',
+          name: '붉은 봉인 열쇠',
+          icon: '🗝️',
+          desc: '오르골 비밀 서랍에서 나온 피빛 열쇠. 지하 봉인실 문에 사용할 수 있다.'
+        });
+        closeModal();
+        setNarration('오르골 연주가 멈추며 비밀 서랍에서 [붉은 봉인 열쇠]가 나왔습니다! 동시에 오른쪽 지하 봉인실 입구가 열렸습니다.');
+        switchRoom(2);
+      } else {
+        audio.playError();
+        triggerShake();
+        msgEl.textContent = '음정이 어긋났습니다. "도-도-솔-솔-라-라-솔"을 도=1, 솔=5, 라=6으로 바꿔 7자리를 입력하세요.';
+      }
+    }
+
+    function checkFinalEscapeCode() {
+      const val = (document.getElementById('final-code-input')?.value || '').trim();
+      const msgEl = document.getElementById('final-code-msg');
+
+      // 2 -> 6(+4) -> 12(+6) -> 20(+8) -> 30(+10)
+      if (val === '30') {
+        gameState.puzzlesSolved.finalEscape = true;
+        clearInterval(gameState.timerInterval);
+        audio.playUnlock();
+        closeModal();
+
+        document.getElementById('final-time').textContent = formatTime(gameState.elapsedSeconds);
+        document.getElementById('final-hints').textContent = `${gameState.hintsUsed}회`;
+        document.getElementById('victory-modal').classList.remove('hidden');
+      } else {
+        audio.playError();
+        triggerShake();
+        msgEl.textContent = '봉인이 거부되었습니다. 20에 10을 더한 숫자를 입력해 보세요.';
+      }
+    }
+
+    /* =========================================================================
+       7. 힌트 시스템 & 상단 컨트롤 바 이벤트 바인딩
+       ========================================================================= */
+    function showStageHint() {
+      gameState.hintsUsed++;
+      document.getElementById('hint-count-badge').textContent = gameState.hintsUsed;
+      audio.playClick(680, 0.08);
+
+      const hintsByRoom = [
+        {
+          title: '💡 1단계 힌트 (현관 홀)',
+          step1: '왼쪽에 서 있는 오래된 괘종시계를 클릭해 시계 바늘이 가리키는 시각을 확인하세요.',
+          step2: '시계는 3시 15분에 멈춰 있습니다. 출입문 자물쇠에 0315 를 입력하세요.'
+        },
+        {
+          title: '💡 2단계 힌트 (오르골 방)',
+          step1: '오르골에서 나오는 노래는 동요 "반짝반짝 작은 별"입니다. 첫 소절 7음은 [도 - 도 - 솔 - 솔 - 라 - 라 - 솔] 입니다.',
+          step2: '도=1, 솔=5, 라=6 규칙에 따라 변환하면 7자리 암호는 1155665 입니다.'
+        },
+        {
+          title: '💡 3단계 힌트 (지하 봉인실)',
+          step1: '먼저 하단 소지품 창에서 [붉은 봉인 열쇠]를 클릭해 선택 상태로 만드세요.',
+          step2: '수열 2 → 6 → 12 → 20 → [ ? ] 는 차이가 +4, +6, +8, +10씩 증가하므로 정답은 30 입니다.'
+        }
+      ];
+
+      const currentHint = hintsByRoom[gameState.currentRoom];
+      openModal(currentHint.title, `
+        <div class="space-y-3">
+          <div class="p-3.5 rounded-xl bg-zinc-900 border border-zinc-800">
+            <p class="text-xs font-bold text-amber-400 mb-1">1단계 단서</p>
+            <p class="text-sm text-zinc-200">${currentHint.step1}</p>
+          </div>
+          <div class="p-3.5 rounded-xl bg-purple-950/30 border border-purple-800/50">
+            <p class="text-xs font-bold text-purple-300 mb-1">2단계 핵심 풀이</p>
+            <p class="text-sm text-zinc-200">${currentHint.step2}</p>
+          </div>
+        </div>
+      `);
+    }
+
+    function resetGame() {
+      location.reload();
+    }
+
+    // DOM 로드 완료 후 이벤트 연결
+    window.addEventListener('DOMContentLoaded', () => {
+      createDustParticles();
+      renderInventory();
+
+      // 게임 시작 버튼
+      document.getElementById('start-game-btn').addEventListener('click', () => {
+        audio.init();
+        audio.playSpookyWind();
+        gameState.started = true;
+        document.getElementById('intro-screen').classList.add('hidden');
+        startTimer();
+      });
+
+      // 손전등 토글 버튼
+      document.getElementById('toggle-flashlight-btn').addEventListener('click', () => {
+        gameState.flashlightOn = !gameState.flashlightOn;
+        const overlay = document.getElementById('flashlight-overlay');
+        const statusEl = document.getElementById('flashlight-status');
+        overlay.classList.toggle('off', !gameState.flashlightOn);
+        statusEl.textContent = gameState.flashlightOn ? 'ON' : 'OFF';
+        audio.playClick(500, 0.05);
+      });
+
+      // 사운드 토글 버튼
+      document.getElementById('toggle-sound-btn').addEventListener('click', () => {
+        const isOn = audio.toggle();
+        document.getElementById('sound-icon').textContent = isOn ? '🔊' : '🔇';
+        const statusEl = document.getElementById('sound-status');
+        statusEl.textContent = isOn ? 'ON' : 'OFF';
+        statusEl.className = isOn ? 'font-bold text-emerald-400' : 'font-bold text-zinc-500';
+      });
+
+      // 힌트 버튼
+      document.getElementById('open-hint-btn').addEventListener('click', showStageHint);
+
+      // 방 내비게이션 탭 클릭
+      document.querySelectorAll('.room-nav-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const rIdx = Number(btn.getAttribute('data-room'));
+          switchRoom(rIdx);
+        });
+      });
+
+      // 엔터키로 모달 내 암호 즉시 제출 지원
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          if (document.getElementById('hall-code-input')) checkHallDoorCode();
+          else if (document.getElementById('musicbox-code-input')) checkMusicBoxCode();
+          else if (document.getElementById('final-code-input')) checkFinalEscapeCode();
+        } else if (e.key === 'Escape') {
+          closeModal();
+        }
+      });
+    });
+  </script>
+</body>
+</html>
