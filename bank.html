@@ -1,0 +1,1163 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>미드나잇 하이스트 — 중앙은행 대금고 방탈출 시뮬레이터</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700;800&family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet" />
+
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+    }
+
+    body {
+      font-family: 'Noto Sans KR', 'Inter', sans-serif;
+      background-color: #06080d;
+      color: #e2e8f0;
+      margin: 0;
+      overflow-x: hidden;
+    }
+
+    .font-mono-code {
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    /* 스캔라인 & 보안 모니터 질감 */
+    .crt-grid {
+      background-image: linear-gradient(rgba(16, 185, 129, 0.04) 1px, transparent 1px),
+                        linear-gradient(90deg, rgba(16, 185, 129, 0.04) 1px, transparent 1px);
+      background-size: 28px 28px;
+    }
+
+    /* 인터랙티브 오브젝트 호버 글로우 */
+    .hotspot {
+      cursor: pointer;
+      transition: transform 0.2s ease, filter 0.2s ease;
+    }
+    .hotspot:hover {
+      transform: scale(1.022);
+      filter: drop-shadow(0 0 12px rgba(245, 158, 11, 0.55));
+    }
+    .hotspot:active {
+      transform: scale(0.985);
+    }
+
+    /* 적외선 레이저 펄스 애니메이션 */
+    @keyframes laserPulse {
+      0%, 100% { opacity: 0.9; stroke-width: 2.5; }
+      50% { opacity: 0.45; stroke-width: 1.5; }
+    }
+    .laser-beam {
+      animation: laserPulse 1.5s infinite ease-in-out;
+    }
+
+    /* 사이렌 경고 점멸 (6번 퍼즐 긴장감 연출) */
+    @keyframes sirenFlash {
+      0%, 100% { box-shadow: inset 0 0 0px rgba(220, 38, 38, 0); }
+      50% { box-shadow: inset 0 0 55px rgba(220, 38, 38, 0.42); }
+    }
+    .siren-active {
+      animation: sirenFlash 1.1s infinite ease-in-out;
+    }
+
+    /* 대금고 휠 회전 애니메이션 */
+    @keyframes vaultSpin {
+      0% { transform: rotate(0deg); }
+      60% { transform: rotate(220deg); }
+      100% { transform: rotate(180deg); }
+    }
+    .vault-wheel-spin {
+      transform-origin: 500px 285px;
+      animation: vaultSpin 1.3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    /* 오답 시 화면 흔들림 & 붉은 플래시 */
+    @keyframes shakeBox {
+      0%, 100% { transform: translateX(0); }
+      20% { transform: translateX(-8px); }
+      40% { transform: translateX(8px); }
+      60% { transform: translateX(-5px); }
+      80% { transform: translateX(5px); }
+    }
+    .shake-error {
+      animation: shakeBox 0.38s ease-in-out;
+    }
+
+    /* 패널티 시간 차감 팝업 */
+    @keyframes penaltyFloat {
+      0% { opacity: 1; transform: translateY(0); }
+      100% { opacity: 0; transform: translateY(-24px); }
+    }
+    .penalty-toast {
+      animation: penaltyFloat 1.2s ease-out forwards;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between bg-[#06080d] text-slate-200 crt-grid">
+
+  <!-- ================= [방 1 ➔ 방 2 에어록 격벽 개방 연출 오버레이] ================= -->
+  <div id="airlock-transition" class="hidden fixed inset-0 z-50 flex flex-col items-center justify-center bg-slate-950/95 backdrop-blur-md p-6 text-center">
+    <div class="w-20 h-20 rounded-2xl border-2 border-amber-500/70 bg-amber-950/30 flex items-center justify-center text-4xl mb-4 animate-bounce">
+      ⚙️
+    </div>
+    <p class="text-xs font-mono-code tracking-widest text-amber-400 uppercase mb-1">AIRLOCK SECTOR 02 UNLOCKED</p>
+    <h3 class="text-xl sm:text-3xl font-black text-white mb-2">
+      강철 에어록 격벽이 개방됩니다!
+    </h3>
+    <p class="text-xs sm:text-sm text-slate-400 max-w-md">
+      1구역 보안 통제실을 돌파했습니다. 계단 아래 연결된 <span class="text-amber-300 font-bold">[제2구역: 지하 중앙 대금고실]</span>로 침투합니다...
+    </p>
+  </div>
+
+  <!-- ================= [작전 브리핑(인트로) 모달] ================= -->
+  <div id="intro-modal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/95 p-4 backdrop-blur-md">
+    <div class="max-w-2xl w-full rounded-2xl border border-slate-800 bg-slate-950 p-6 sm:p-8 shadow-2xl relative overflow-hidden">
+      <div class="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-amber-500 via-red-500 to-emerald-500"></div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <span class="px-3 py-1 rounded-full bg-amber-950/70 border border-amber-700/60 text-amber-400 text-xs font-mono-code font-bold">
+          OPERATION: MIDNIGHT VAULT
+        </span>
+        <span class="px-3 py-1 rounded-full bg-red-950/70 border border-red-800/60 text-red-300 text-xs font-mono-code font-bold">
+          ⏱️ 제한시간 30:00 | 총 6단계 퍼즐
+        </span>
+      </div>
+
+      <h1 class="text-2xl sm:text-4xl font-black text-white tracking-tight mb-3">
+        중앙은행 대금고 탈출 시뮬레이터
+      </h1>
+      <p class="text-sm text-slate-300 leading-relaxed mb-5">
+        자정 12시, 중앙은행 보안망이 교대되는 틈을 타 침투했습니다.<br />
+        경찰 특공대가 현장에 도착하기까지 남은 시간은 단 <span class="text-red-400 font-bold">30분</span>!
+        <span class="text-amber-300 font-semibold">[1구역: 로비 & 보안 통제실]</span>과 연결된 <span class="text-emerald-300 font-semibold">[2구역: 지하 중앙 대금고실]</span>의 6가지 보안 장치를 모두 돌파하고 <span class="text-sky-300 font-bold">블루 다이아몬드</span>를 손에 넣어 탈출하세요.
+      </p>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-slate-900/90 p-4 rounded-xl border border-slate-800 mb-6">
+        <div class="space-y-1.5">
+          <p class="font-bold text-amber-400">🏢 제1구역: 로비 & 보안 통제실 (3문제)</p>
+          <p class="text-slate-400">① CCTV·적외선 레이저 차단 → ② 지점장 암호 금고 해제 → ③ 에어록 격벽 회로 돌파</p>
+        </div>
+        <div class="space-y-1.5">
+          <p class="font-bold text-emerald-400">🏦 제2구역: 지하 중앙 대금고실 (3문제)</p>
+          <p class="text-slate-400">④ 바닥 압력 센서 중량 계산 → ⑤ 중앙 대금고 6자리 다이얼 → ⑥ 비상 환기구 폭파 탈출</p>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between text-[11px] text-slate-400 bg-red-950/25 border border-red-900/40 rounded-lg px-3.5 py-2 mb-5">
+        <span>⚠️ 보안 경고: 암호 입력 오답 시 경보 지연 시간이 <strong class="text-red-400">-30초</strong> 차감됩니다.</span>
+      </div>
+
+      <button id="start-heist-btn" class="w-full py-3.5 px-6 rounded-xl bg-gradient-to-r from-amber-600 via-amber-500 to-yellow-600 hover:from-amber-500 hover:to-yellow-500 text-slate-950 font-black text-base shadow-lg shadow-amber-950/40 transition cursor-pointer">
+        침투 작전 개시 (30:00 카운트다운 시작)
+      </button>
+    </div>
+  </div>
+
+  <!-- ================= [상단 전술 HUD 바] ================= -->
+  <header class="relative z-40 border-b border-slate-800/90 bg-slate-950/95 backdrop-blur-md px-3 sm:px-6 py-2.5">
+    <div class="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2">
+      <!-- 연결된 2개 구역 내비게이션 & 진행률 -->
+      <div class="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+        <button id="nav-room-0" onclick="switchRoom(0)" class="px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer bg-amber-500/20 border-amber-500 text-amber-300">
+          1구역: 보안 통제실
+        </button>
+
+        <div class="flex items-center gap-1 text-xs font-mono-code">
+          <span id="airlock-status-pill" class="px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-red-400">
+            🔒 에어록 잠김
+          </span>
+          <span class="text-slate-600 hidden sm:inline">➔</span>
+        </div>
+
+        <button id="nav-room-1" onclick="switchRoom(1)" class="px-3 py-1.5 rounded-lg text-xs font-bold border transition bg-slate-900/70 border-slate-800 text-slate-500 cursor-not-allowed">
+          <span id="nav-room-1-text">🔒 2구역: 중앙 대금고실</span>
+        </button>
+
+        <!-- 6단계 진행 배지 -->
+        <span id="progress-badge" class="hidden md:inline-flex items-center px-2.5 py-1 rounded-md bg-slate-900 border border-slate-700 text-[11px] font-mono-code text-emerald-400">
+          해제 완료: 0 / 6
+        </span>
+      </div>
+
+      <!-- 우측 타이머, 사운드, 힌트 -->
+      <div class="flex items-center gap-1.5 sm:gap-2 relative">
+        <!-- 30분 카운트다운 타이머 -->
+        <div id="timer-box" class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 border border-amber-500/40 text-xs sm:text-sm font-mono-code font-bold text-amber-400 relative">
+          <span>⏱️</span>
+          <span id="countdown-display">30:00</span>
+          <span id="penalty-indicator" class="hidden absolute -bottom-5 right-0 text-[11px] font-bold text-red-400">-30s</span>
+        </div>
+
+        <!-- 사운드 토글 -->
+        <button id="sound-toggle-btn" class="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 hover:bg-slate-800 text-xs font-semibold text-slate-200 transition cursor-pointer">
+          <span id="sound-icon">🔊</span> <span id="sound-label" class="text-emerald-400">ON</span>
+        </button>
+
+        <!-- 단계별 힌트 버튼 -->
+        <button id="hint-btn" class="px-2.5 py-1.5 rounded-lg bg-sky-950/70 border border-sky-700/60 hover:bg-sky-900/70 text-xs font-semibold text-sky-300 transition cursor-pointer">
+          💡 작전 힌트 (<span id="hint-used-count">0</span>)
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ================= [메인 2-ROOM 인터랙티브 씬 영역] ================= -->
+  <main class="relative flex-1 flex flex-col items-center justify-center px-3 sm:px-6 py-3 max-w-6xl w-full mx-auto">
+    <div id="scene-container" class="relative w-full aspect-[16/10] sm:aspect-[16/9] max-h-[540px] rounded-2xl border border-slate-800 bg-[#080b12] shadow-2xl overflow-hidden">
+
+      <!-- =================================================================
+           ROOM 1: 제1구역 — 로비 & 보안 통제실 (퍼즐 1, 2, 3)
+           ================================================================= -->
+      <div id="scene-room-0" class="room-scene w-full h-full relative">
+        <svg viewBox="0 0 1000 560" class="w-full h-full object-cover" preserveAspectRatio="xMidYMid slice">
+          <defs>
+            <linearGradient id="bankWall1" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#0b111e" />
+              <stop offset="70%" stop-color="#131c2e" />
+              <stop offset="100%" stop-color="#090d16" />
+            </linearGradient>
+            <linearGradient id="marbleFloor" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#161e2e" />
+              <stop offset="100%" stop-color="#090c12" />
+            </linearGradient>
+          </defs>
+
+          <!-- 벽면 & 대리석 바닥 -->
+          <rect width="1000" height="430" fill="url(#bankWall1)" />
+          <rect y="430" width="1000" height="130" fill="url(#marbleFloor)" />
+          <line x1="0" y1="430" x2="1000" y2="430" stroke="#334155" stroke-width="3" />
+
+          <!-- 상단 세계 시각 시계 패널 (퍼즐 2 단서: 서울 / 런던 / 뉴욕) -->
+          <g id="obj-world-clocks" class="hotspot" onclick="interact('world-clocks')">
+            <rect x="65" y="45" width="320" height="82" rx="8" fill="#090d16" stroke="#334155" stroke-width="2.5" />
+            <text x="225" y="66" text-anchor="middle" fill="#94a3b8" font-size="10" font-family="JetBrains Mono">GLOBAL BRANCH TIMEZONES</text>
+            <!-- 서울 09:00 -->
+            <rect x="80" y="75" width="90" height="42" rx="4" fill="#1e293b" />
+            <text x="125" y="91" text-anchor="middle" fill="#cbd5e1" font-size="10">SEOUL</text>
+            <text x="125" y="109" text-anchor="middle" fill="#fbbf24" font-size="14" font-weight="bold" font-family="JetBrains Mono">09:00</text>
+            <!-- 런던 00:00 -->
+            <rect x="180" y="75" width="90" height="42" rx="4" fill="#1e293b" />
+            <text x="225" y="91" text-anchor="middle" fill="#cbd5e1" font-size="10">LONDON</text>
+            <text x="225" y="109" text-anchor="middle" fill="#38bdf8" font-size="14" font-weight="bold" font-family="JetBrains Mono">00:00</text>
+            <!-- 뉴욕 19:00 -->
+            <rect x="280" y="75" width="90" height="42" rx="4" fill="#1e293b" />
+            <text x="325" y="91" text-anchor="middle" fill="#cbd5e1" font-size="10">NEW YORK</text>
+            <text x="325" y="109" text-anchor="middle" fill="#34d399" font-size="14" font-weight="bold" font-family="JetBrains Mono">19:00</text>
+          </g>
+
+          <!-- 왼쪽: 보안 통제 모니터 & 야간 근무 일지 (퍼즐 1 단서 & 입력) -->
+          <g id="obj-cctv-console" class="hotspot" onclick="interact('cctv-console')">
+            <!-- 데스크 콘솔 -->
+            <rect x="55" y="295" width="335" height="135" rx="6" fill="#1e293b" stroke="#475569" stroke-width="2.5" />
+            <!-- 듀얼 보안 모니터 -->
+            <rect x="75" y="165" width="140" height="105" rx="6" fill="#020617" stroke="#38bdf8" stroke-width="2.5" />
+            <text x="145" y="188" text-anchor="middle" fill="#38bdf8" font-size="11" font-family="JetBrains Mono">CCTV STATUS</text>
+            <text x="145" y="210" text-anchor="middle" fill="#34d399" font-size="10" font-family="JetBrains Mono">CAM-01: ACTIVE</text>
+            <text x="145" y="227" text-anchor="middle" fill="#f87171" font-size="10" font-family="JetBrains Mono">CAM-07: BLIND!</text>
+            <text x="145" y="244" text-anchor="middle" fill="#34d399" font-size="10" font-family="JetBrains Mono">CAM-24: BLIND!</text>
+
+            <!-- 우측 경비 근무일지 & 키패드 -->
+            <rect x="230" y="185" width="140" height="85" rx="6" fill="#0f172a" stroke="#f59e0b" stroke-width="2" />
+            <text x="300" y="210" text-anchor="middle" fill="#fbbf24" font-size="11" font-weight="bold">① 레이저 제어 단말</text>
+            <text x="300" y="232" text-anchor="middle" fill="#cbd5e1" font-size="10">사각지대 카메라 2대</text>
+            <text x="300" y="252" text-anchor="middle" fill="#f87171" font-size="11" font-family="JetBrains Mono">[ CLICK TO HACK ]</text>
+          </g>
+
+          <!-- 중앙: 2구역(지하 대금고실)으로 연결되는 강철 에어록 문 (퍼즐 3) -->
+          <g id="obj-airlock-door" class="hotspot" onclick="interact('airlock-door')">
+            <rect x="425" y="120" width="175" height="310" rx="8" fill="#0f172a" stroke="#475569" stroke-width="6" />
+            <!-- 문짝 좌/우 장갑판 -->
+            <rect x="438" y="135" width="73" height="285" fill="#1e293b" stroke="#334155" stroke-width="2" />
+            <rect x="514" y="135" width="73" height="285" fill="#1e293b" stroke="#334155" stroke-width="2" />
+            <!-- 상단 구역 안내판 -->
+            <rect x="442" y="88" width="140" height="24" rx="4" fill="#020617" stroke="#f59e0b" stroke-width="1.5" />
+            <text x="512" y="104" text-anchor="middle" fill="#fbbf24" font-size="11" font-weight="bold">제2구역: 지하 대금고실</text>
+            <!-- 중앙 에어록 회로 패널 -->
+            <rect x="477" y="235" width="70" height="70" rx="8" fill="#090d16" stroke="#38bdf8" stroke-width="2.5" />
+            <text x="512" y="266" text-anchor="middle" fill="#38bdf8" font-size="10" font-weight="bold">③ AIRLOCK</text>
+            <text x="512" y="284" text-anchor="middle" fill="#fbbf24" font-size="10" font-family="JetBrains Mono">4-CIRCUIT</text>
+          </g>
+
+          <!-- 오른쪽: 지점장 책상 & 암호 금고 (퍼즐 2 — 초기엔 적외선 레이저로 보호됨) -->
+          <g id="obj-manager-desk" class="hotspot" onclick="interact('manager-desk')">
+            <!-- 책상 본체 -->
+            <rect x="645" y="305" width="290" height="125" rx="6" fill="#271c19" stroke="#573d35" stroke-width="3" />
+            <!-- 책상 위 금고 & 장부 -->
+            <rect x="670" y="220" width="115" height="85" rx="6" fill="#18181b" stroke="#a1a1aa" stroke-width="2.5" />
+            <circle cx="727" cy="262" r="18" fill="#27272a" stroke="#fbbf24" stroke-width="2.5" />
+            <text x="727" y="208" text-anchor="middle" fill="#fde68a" font-size="11" font-weight="bold">② 지점장 비밀 금고</text>
+            <!-- 암호 장부 서류 -->
+            <rect x="805" y="275" width="105" height="28" rx="3" fill="#e2e8f0" />
+            <text x="857" y="293" text-anchor="middle" fill="#0f172a" font-size="10" font-weight="bold">금고 매뉴얼 메모</text>
+          </g>
+
+          <!-- 적외선 레이저 방어막 (퍼즐 1 해결 시 제거됨) -->
+          <g id="room1-laser-grid" class="pointer-events-none">
+            <line x1="630" y1="140" x2="960" y2="140" stroke="#ef4444" class="laser-beam" />
+            <line x1="630" y1="210" x2="960" y2="210" stroke="#ef4444" class="laser-beam" />
+            <line x1="630" y1="280" x2="960" y2="280" stroke="#ef4444" class="laser-beam" />
+            <line x1="630" y1="350" x2="960" y2="350" stroke="#ef4444" class="laser-beam" />
+            <rect x="705" y="162" width="170" height="26" rx="4" fill="#450a0a" stroke="#ef4444" stroke-width="1.5" />
+            <text x="790" y="179" text-anchor="middle" fill="#fca5a5" font-size="11" font-weight="bold">⚠️ 고전압 레이저 차단 구역</text>
+          </g>
+        </svg>
+      </div>
+
+      <!-- =================================================================
+           ROOM 2: 제2구역 — 지하 중앙 대금고실 (퍼즐 4, 5, 6)
+           ================================================================= -->
+      <div id="scene-room-1" class="room-scene hidden w-full h-full relative">
+        <svg viewBox="0 0 1000 560" class="w-full h-full object-cover" preserveAspectRatio="xMidYMid slice">
+          <defs>
+            <linearGradient id="vaultWall" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#090c10" />
+              <stop offset="70%" stop-color="#111827" />
+              <stop offset="100%" stop-color="#06080c" />
+            </linearGradient>
+            <radialGradient id="diamondSpot" cx="50%" cy="40%" r="45%">
+              <stop offset="0%" stop-color="rgba(56, 189, 248, 0.22)" />
+              <stop offset="100%" stop-color="rgba(56, 189, 248, 0)" />
+            </radialGradient>
+          </defs>
+
+          <rect width="1000" height="430" fill="url(#vaultWall)" />
+          <rect width="1000" height="430" fill="url(#diamondSpot)" />
+          <rect y="430" width="1000" height="130" fill="#0b0f17" />
+          <line x1="0" y1="430" x2="1000" y2="430" stroke="#334155" stroke-width="3" />
+
+          <!-- 좌측 상단: 1구역 복귀 통로 표시 -->
+          <g class="hotspot" onclick="switchRoom(0)">
+            <rect x="30" y="190" width="75" height="240" rx="4" fill="#1e293b" stroke="#475569" stroke-width="3" />
+            <text x="67" y="178" text-anchor="middle" fill="#94a3b8" font-size="10">⬅ 1구역 복귀</text>
+          </g>
+
+          <!-- 왼쪽: 바닥 압력 센서 & 무게추 제어반 + 금괴 상자 (퍼즐 4) -->
+          <g id="obj-pressure-panel" class="hotspot" onclick="interact('pressure-panel')">
+            <rect x="135" y="145" width="185" height="145" rx="8" fill="#0f172a" stroke="#f59e0b" stroke-width="2.5" />
+            <text x="227" y="172" text-anchor="middle" fill="#fbbf24" font-size="11" font-weight="bold">④ 바닥 압력 센서 제어반</text>
+            <text x="227" y="198" text-anchor="middle" fill="#cbd5e1" font-size="10" font-family="JetBrains Mono">기준 하중: 2,000 kg</text>
+            <text x="227" y="218" text-anchor="middle" fill="#38bdf8" font-size="10" font-family="JetBrains Mono">금괴 11상자 × 50kg = 550kg</text>
+            <text x="227" y="242" text-anchor="middle" fill="#f87171" font-size="10" font-weight="bold">부족한 무게추 값을 입력하라!</text>
+            <rect x="172" y="254" width="110" height="24" rx="4" fill="#1e293b" />
+            <text x="227" y="270" text-anchor="middle" fill="#fde047" font-size="11" font-family="JetBrains Mono">[ 센서 보정 ]</text>
+
+            <!-- 금괴 적재 팔레트 -->
+            <rect x="145" y="345" width="165" height="85" rx="4" fill="#1e293b" stroke="#475569" stroke-width="2" />
+            <rect x="160" y="325" width="42" height="20" rx="2" fill="#eab308" />
+            <rect x="207" y="325" width="42" height="20" rx="2" fill="#f59e0b" />
+            <rect x="254" y="325" width="42" height="20" rx="2" fill="#eab308" />
+          </g>
+
+          <!-- 중앙: 거대 원형 강철 대금고 문 (퍼즐 5) -->
+          <g id="obj-main-vault" class="hotspot" onclick="interact('main-vault')">
+            <!-- 대금고 외곽 프레임 -->
+            <rect x="365" y="125" width="270" height="305" rx="14" fill="#1e293b" stroke="#64748b" stroke-width="6" />
+            <!-- 원형 강철 금고 문 -->
+            <circle cx="500" cy="285" r="108" fill="#334155" stroke="#94a3b8" stroke-width="6" />
+            <circle cx="500" cy="285" r="82" fill="#1e293b" stroke="#475569" stroke-width="3" />
+            <!-- 회전 스포크 휠 -->
+            <g id="main-vault-wheel">
+              <circle cx="500" cy="285" r="44" fill="#0f172a" stroke="#fbbf24" stroke-width="4" />
+              <line x1="500" y1="225" x2="500" y2="345" stroke="#fbbf24" stroke-width="4" />
+              <line x1="440" y1="285" x2="560" y2="285" stroke="#fbbf24" stroke-width="4" />
+              <line x1="458" y1="243" x2="542" y2="327" stroke="#fbbf24" stroke-width="3" />
+              <line x1="542" y1="243" x2="458" y2="327" stroke="#fbbf24" stroke-width="3" />
+              <circle cx="500" cy="285" r="16" fill="#f59e0b" />
+            </g>
+            <text x="500" y="110" text-anchor="middle" fill="#fbbf24" font-size="13" font-weight="bold">⑤ 중앙 대금고 (6자리 다이얼)</text>
+          </g>
+
+          <!-- 바닥 압력 센서 레이저 경계선 (퍼즐 4 해결 시 해제) -->
+          <g id="vault-floor-sensor" class="pointer-events-none">
+            <rect x="355" y="422" width="290" height="10" rx="3" fill="#ef4444" opacity="0.85" />
+            <text x="500" y="452" text-anchor="middle" fill="#f87171" font-size="11" font-weight="bold">⚠️ 압력 센서 작동 중 (접근 불가)</text>
+          </g>
+
+          <!-- 오른쪽 상단: 비상 환기구 탈출 해치 & 무전 스캐너 (퍼즐 6) -->
+          <g id="obj-escape-vent" class="hotspot" onclick="interact('escape-vent')">
+            <!-- 환기구 그릴 해치 -->
+            <rect x="705" y="105" width="215" height="135" rx="8" fill="#0f172a" stroke="#10b981" stroke-width="3" />
+            <line x1="720" y1="135" x2="905" y2="135" stroke="#334155" stroke-width="4" />
+            <line x1="720" y1="160" x2="905" y2="160" stroke="#334155" stroke-width="4" />
+            <line x1="720" y1="185" x2="905" y2="185" stroke="#334155" stroke-width="4" />
+            <line x1="720" y1="210" x2="905" y2="210" stroke="#334155" stroke-width="4" />
+            <text x="812" y="92" text-anchor="middle" fill="#34d399" font-size="12" font-weight="bold">⑥ 비상 환기구 탈출 해치</text>
+
+            <!-- 경찰 무전 주파수 스캐너 테이블 -->
+            <rect x="715" y="305" width="195" height="125" rx="6" fill="#1e293b" stroke="#475569" stroke-width="2.5" />
+            <rect x="735" y="255" width="155" height="45" rx="6" fill="#020617" stroke="#38bdf8" stroke-width="2" />
+            <text x="812" y="274" text-anchor="middle" fill="#38bdf8" font-size="10" font-family="JetBrains Mono">POLICE RADIO SCANNER</text>
+            <text x="812" y="291" text-anchor="middle" fill="#f87171" font-size="11" font-family="JetBrains Mono">FREQ: 0119 (REVERSE!)</text>
+          </g>
+        </svg>
+      </div>
+    </div>
+  </main>
+
+  <!-- ================= [하단 패널: 작전 통신 로그 & 소지품(인벤토리)] ================= -->
+  <footer class="relative z-40 border-t border-slate-800/90 bg-slate-950/95 px-3 sm:px-6 py-3">
+    <div class="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-3">
+      <!-- 작전 상황 로그 -->
+      <div class="lg:col-span-7 rounded-xl border border-slate-800 bg-slate-900/75 p-3 flex flex-col justify-between min-h-[92px]">
+        <div class="flex items-center justify-between mb-1">
+          <span class="text-[11px] font-bold text-amber-400">📡 작전 통신 브리핑</span>
+          <span id="log-clock" class="text-[11px] font-mono-code text-slate-500">남은 시간 30:00</span>
+        </div>
+        <p id="narration-log" class="text-xs sm:text-sm text-slate-200 leading-relaxed">
+          제1구역 [로비 & 보안 통제실]에 침투했습니다. 오른쪽 지점장 금고는 고전압 레이저로 막혀 있습니다. 먼저 왼쪽 [CCTV·레이저 제어 단말]을 클릭해 보안을 해제하세요.
+        </p>
+      </div>
+
+      <!-- 소지품 인벤토리 (4슬롯) -->
+      <div class="lg:col-span-5 rounded-xl border border-slate-800 bg-slate-900/75 p-3">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-[11px] font-bold text-slate-400">🎒 장비 및 전리품 (클릭하여 장착/확인)</span>
+          <span id="equipped-label" class="text-[11px] text-amber-400 font-semibold">장착 없음</span>
+        </div>
+        <div id="inventory-slots" class="grid grid-cols-4 gap-2"></div>
+      </div>
+    </div>
+  </footer>
+
+  <!-- ================= [퍼즐 & 단서 모달] ================= -->
+  <div id="action-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+    <div class="max-w-lg w-full rounded-2xl border border-slate-700 bg-slate-950 p-5 sm:p-6 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3 mb-4">
+        <h3 id="modal-heading" class="text-base sm:text-lg font-bold text-amber-400">보안 장치</h3>
+        <button onclick="closeModal()" class="w-8 h-8 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center cursor-pointer">
+          ✕
+        </button>
+      </div>
+      <div id="modal-content" class="text-sm text-slate-300 space-y-4"></div>
+    </div>
+  </div>
+
+  <!-- ================= [탈출 성공 엔딩 모달] ================= -->
+  <div id="success-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4 backdrop-blur-md">
+    <div class="max-w-lg w-full rounded-2xl border border-emerald-500/50 bg-slate-950 p-6 sm:p-8 text-center shadow-2xl">
+      <div class="text-4xl mb-2">💎💰🚁</div>
+      <span class="px-3 py-1 rounded-full bg-emerald-950 border border-emerald-600/60 text-emerald-400 text-xs font-mono-code font-bold">
+        PERFECT HEIST COMPLETE
+      </span>
+      <h2 class="text-2xl sm:text-3xl font-black text-white mt-3 mb-2">
+        완벽한 은행 털이 및 탈출 성공!
+      </h2>
+      <p class="text-sm text-slate-400 leading-relaxed mb-6">
+        경찰 특공대가 도착하기 전, 중앙은행의 6중 보안망을 모두 무력화하고 전설의 <span class="text-sky-300 font-bold">블루 다이아몬드</span>와 함께 비상 환기구로 유유히 탈출했습니다.
+      </p>
+
+      <div class="grid grid-cols-3 gap-2.5 bg-slate-900 border border-slate-800 rounded-xl p-4 mb-6">
+        <div>
+          <p class="text-[11px] text-slate-500">남은 제한시간</p>
+          <p id="result-time-left" class="text-lg font-mono-code font-bold text-amber-400 mt-1">00:00</p>
+        </div>
+        <div>
+          <p class="text-[11px] text-slate-500">작전 등급</p>
+          <p id="result-rank" class="text-lg font-mono-code font-black text-emerald-400 mt-1">S</p>
+        </div>
+        <div>
+          <p class="text-[11px] text-slate-500">힌트 사용</p>
+          <p id="result-hints" class="text-lg font-mono-code font-bold text-sky-400 mt-1">0회</p>
+        </div>
+      </div>
+
+      <button onclick="location.reload()" class="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm transition cursor-pointer">
+        새 작전 다시 시작하기
+      </button>
+    </div>
+  </div>
+
+  <!-- ================= [시간 초과 게임 오버 모달] ================= -->
+  <div id="gameover-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/95 p-4 backdrop-blur-md">
+    <div class="max-w-md w-full rounded-2xl border border-red-600/60 bg-slate-950 p-6 sm:p-8 text-center shadow-2xl">
+      <div class="text-4xl mb-3">🚨🚓🚔</div>
+      <span class="px-3 py-1 rounded-full bg-red-950 border border-red-700 text-red-400 text-xs font-mono-code font-bold">
+        TIME EXPIRED — BUSTED
+      </span>
+      <h2 class="text-2xl font-black text-white mt-3 mb-2">
+        보안 경보 발동! 경찰 포위 완료
+      </h2>
+      <p class="text-sm text-slate-400 leading-relaxed mb-6">
+        제한시간 30분이 모두 지나 중앙은행 외곽이 경찰 특공대에 완전히 포위되었습니다.
+      </p>
+      <button onclick="location.reload()" class="w-full py-3 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold text-sm transition cursor-pointer">
+        다시 도전하기
+      </button>
+    </div>
+  </div>
+
+  <script>
+    /* =========================================================================
+       1. Web Audio API 전술 효과음 합성 엔진
+       ========================================================================= */
+    class HeistAudioEngine {
+      constructor() {
+        this.ctx = null;
+        this.enabled = true;
+      }
+
+      init() {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          this.ctx = new AudioCtx();
+        }
+        if (this.ctx.state === 'suspended') this.ctx.resume();
+      }
+
+      toggle() {
+        this.enabled = !this.enabled;
+        return this.enabled;
+      }
+
+      // 디지털 키패드 비프음
+      playBeep(freq = 780, dur = 0.07) {
+        if (!this.enabled) return;
+        this.init();
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now);
+        gain.gain.setValueAtTime(0.14, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + dur);
+      }
+
+      // 오답 경고 버저 (-30초 페널티)
+      playAlarmPenalty() {
+        if (!this.enabled) return;
+        this.init();
+        const now = this.ctx.currentTime;
+        [150, 115].forEach((f, idx) => {
+          const t = now + idx * 0.16;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(f, t);
+          gain.gain.setValueAtTime(0.18, t);
+          gain.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(t);
+          osc.stop(t + 0.15);
+        });
+      }
+
+      // 보안 장치 해제 성공 차임
+      playSuccess() {
+        if (!this.enabled) return;
+        this.init();
+        const now = this.ctx.currentTime;
+        [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
+          const t = now + idx * 0.08;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(f, t);
+          gain.gain.setValueAtTime(0.16, t);
+          gain.gain.exponentialRampToValueAtTime(0.001, t + 0.32);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(t);
+          osc.stop(t + 0.32);
+        });
+      }
+
+      // 육중한 강철 금고 / 에어록 개방 중저음
+      playHeavyVaultOpen() {
+        if (!this.enabled) return;
+        this.init();
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(95, now);
+        osc.frequency.linearRampToValueAtTime(52, now + 1.1);
+        gain.gain.setValueAtTime(0.22, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 1.15);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 1.15);
+      }
+    }
+
+    const sfx = new HeistAudioEngine();
+
+    /* =========================================================================
+       2. 게임 상태 (30분 = 1800초, 2개 방, 6개 퍼즐)
+       ========================================================================= */
+    const state = {
+      remainingSec: 30 * 60, // 1800초
+      timerId: null,
+      currentRoom: 0,
+      solved: {
+        p1_laser: false,      // 0724 (사각지대 카메라 CAM-07 & CAM-24)
+        p2_safe: false,       // 3819 (금고 매뉴얼 + 세계 시각 계산)
+        p3_airlock: false,    // 2946 (금고실 설계도 4자리 회로 코드 -> 2구역 개방)
+        p4_sensor: false,     // 1450 (기준 2000kg - 금괴 550kg = 1450kg)
+        p5_vault: false,      // 482915 (설계도 VIP 금고번호 + 다이아몬드 각인 조합)
+        p6_escape: false      // 9110 (경찰 주파수 0119 역순 입력 -> 탈출 성공)
+      },
+      inventory: [],
+      equippedId: null,
+      hintsUsed: 0,
+      selectedCircuit: []
+    };
+
+    /* =========================================================================
+       3. 타이머 및 UI 업데이트 헬퍼
+       ========================================================================= */
+    function formatMMSS(totalSec) {
+      const safe = Math.max(0, totalSec);
+      const m = String(Math.floor(safe / 60)).padStart(2, '0');
+      const s = String(safe % 60).padStart(2, '0');
+      return `${m}:${s}`;
+    }
+
+    function updateTimerUI() {
+      const formatted = formatMMSS(state.remainingSec);
+      const disp = document.getElementById('countdown-display');
+      const box = document.getElementById('timer-box');
+      disp.textContent = formatted;
+      document.getElementById('log-clock').textContent = `남은 시간 ${formatted}`;
+
+      // 5분 미만일 때 긴박한 붉은색 강조
+      if (state.remainingSec <= 300) {
+        disp.className = 'text-red-400 animate-pulse';
+        box.className = 'flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-950/60 border border-red-500 text-xs sm:text-sm font-mono-code font-bold text-red-400 relative';
+      }
+    }
+
+    function applyTimePenalty() {
+      state.remainingSec = Math.max(0, state.remainingSec - 30);
+      updateTimerUI();
+      sfx.playAlarmPenalty();
+
+      const container = document.getElementById('scene-container');
+      container.classList.remove('shake-error');
+      void container.offsetWidth;
+      container.classList.add('shake-error');
+
+      const ind = document.getElementById('penalty-indicator');
+      ind.classList.remove('hidden', 'penalty-toast');
+      void ind.offsetWidth;
+      ind.classList.add('penalty-toast');
+      setTimeout(() => ind.classList.add('hidden'), 1200);
+
+      if (state.remainingSec <= 0) {
+        triggerGameOver();
+      }
+    }
+
+    function triggerGameOver() {
+      clearInterval(state.timerId);
+      closeModal();
+      document.getElementById('gameover-modal').classList.remove('hidden');
+    }
+
+    function updateProgressBadge() {
+      const count = Object.values(state.solved).filter(Boolean).length;
+      document.getElementById('progress-badge').textContent = `해제 완료: ${count} / 6`;
+    }
+
+    function setLog(msg) {
+      document.getElementById('narration-log').textContent = msg;
+    }
+
+    /* =========================================================================
+       4. 인벤토리 시스템
+       ========================================================================= */
+    function giveItem(item) {
+      if (state.inventory.some(i => i.id === item.id)) return;
+      state.inventory.push(item);
+      renderInventory();
+    }
+
+    function renderInventory() {
+      const container = document.getElementById('inventory-slots');
+      container.innerHTML = '';
+
+      for (let i = 0; i < 4; i++) {
+        const item = state.inventory[i];
+        const btn = document.createElement('button');
+        if (item) {
+          const isEquipped = state.equippedId === item.id;
+          btn.className = `flex flex-col items-center justify-center p-1.5 rounded-lg border text-center transition cursor-pointer ${
+            isEquipped
+              ? 'bg-amber-500/20 border-amber-400 text-amber-200 shadow-md'
+              : 'bg-slate-950 border-slate-700 text-slate-300 hover:border-slate-500'
+          }`;
+          btn.innerHTML = `
+            <span class="text-base mb-0.5">${item.icon}</span>
+            <span class="text-[10px] font-semibold truncate w-full">${item.name}</span>
+          `;
+          btn.onclick = () => {
+            sfx.playBeep(880, 0.05);
+            if (state.equippedId === item.id) {
+              state.equippedId = null;
+              document.getElementById('equipped-label').textContent = '장착 없음';
+            } else {
+              state.equippedId = item.id;
+              document.getElementById('equipped-label').textContent = `장착: ${item.name}`;
+              setLog(`[장비 확인] ${item.name} — ${item.desc}`);
+            }
+            renderInventory();
+          };
+        } else {
+          btn.className = 'flex items-center justify-center p-1.5 rounded-lg border border-dashed border-slate-800 bg-slate-950/40 text-slate-600 text-[10px] min-h-[48px]';
+          btn.textContent = '빈 슬롯';
+          btn.disabled = true;
+        }
+        container.appendChild(btn);
+      }
+    }
+
+    /* =========================================================================
+       5. 2개 연결된 방 전환 (제1구역 ⇄ 제2구역)
+       ========================================================================= */
+    function switchRoom(roomIndex) {
+      if (roomIndex === 1 && !state.solved.p3_airlock) {
+        sfx.playAlarmPenalty();
+        setLog('중앙 강철 에어록 격벽이 잠겨 있어 제2구역(지하 대금고실)으로 넘어갈 수 없습니다. 먼저 1구역의 3단계 보안을 해제하세요.');
+        return;
+      }
+
+      sfx.playBeep(640, 0.07);
+      state.currentRoom = roomIndex;
+      document.getElementById('scene-room-0').classList.toggle('hidden', roomIndex !== 0);
+      document.getElementById('scene-room-1').classList.toggle('hidden', roomIndex !== 1);
+
+      const nav0 = document.getElementById('nav-room-0');
+      const nav1 = document.getElementById('nav-room-1');
+      const nav1Text = document.getElementById('nav-room-1-text');
+      const pill = document.getElementById('airlock-status-pill');
+
+      if (state.solved.p3_airlock) {
+        pill.textContent = '🔓 에어록 개방됨';
+        pill.className = 'px-2 py-0.5 rounded bg-emerald-950/80 border border-emerald-600/60 text-emerald-300';
+        nav1Text.textContent = '2구역: 중앙 대금고실';
+      }
+
+      if (roomIndex === 0) {
+        nav0.className = 'px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer bg-amber-500/20 border-amber-500 text-amber-300';
+        nav1.className = state.solved.p3_airlock
+          ? 'px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800'
+          : 'px-3 py-1.5 rounded-lg text-xs font-bold border transition bg-slate-900/70 border-slate-800 text-slate-500 cursor-not-allowed';
+      } else {
+        nav0.className = 'px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800';
+        nav1.className = 'px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer bg-emerald-500/20 border-emerald-500 text-emerald-300';
+      }
+    }
+
+    function openModal(title, html) {
+      document.getElementById('modal-heading').textContent = title;
+      document.getElementById('modal-content').innerHTML = html;
+      document.getElementById('action-modal').classList.remove('hidden');
+    }
+
+    function closeModal() {
+      document.getElementById('action-modal').classList.add('hidden');
+    }
+
+    /* =========================================================================
+       6. 오브젝트 클릭 및 6단계 퍼즐 인터랙션
+       ========================================================================= */
+    function interact(target) {
+      sfx.playBeep(720, 0.06);
+
+      // -------------------- [퍼즐 1: CCTV & 레이저 차단] --------------------
+      if (target === 'cctv-console') {
+        if (state.solved.p1_laser) {
+          setLog('레이저 방어막은 이미 해제되었습니다. 이제 오른쪽 [지점장 비밀 금고]에 접근할 수 있습니다.');
+          return;
+        }
+        openModal('🖥️ ① 보안 통제 단말 — 레이저 오버라이드', `
+          <div class="space-y-4">
+            <div class="p-3.5 rounded-xl bg-slate-900 border border-slate-800 font-mono-code text-xs space-y-1.5">
+              <p class="text-sky-400 font-bold">[야간 보안 로그 브리핑]</p>
+              <p class="text-slate-300">• 현재 로비 사각지대(BLIND) 카메라 번호: <span class="text-red-400 font-bold">CAM-07</span>, <span class="text-red-400 font-bold">CAM-24</span></p>
+              <p class="text-slate-400">• 규정: 사각지대 카메라 2대의 두 자리 번호를 순서대로 이어 입력하면 레이저 그리드가 일시 정지됨.</p>
+            </div>
+            <div class="flex justify-center">
+              <input id="input-p1" type="text" maxlength="4" inputmode="numeric" placeholder="0000"
+                class="w-40 text-center text-2xl font-mono-code tracking-[0.35em] py-2.5 px-3 rounded-xl bg-slate-900 border border-slate-700 text-amber-400 focus:outline-none focus:border-amber-500" />
+            </div>
+            <p id="msg-p1" class="text-center text-xs text-red-400 min-h-[16px]"></p>
+            <button onclick="checkPuzzle1()" class="w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-slate-950 font-bold text-sm transition cursor-pointer">
+              레이저 그리드 차단 실행
+            </button>
+          </div>
+        `);
+        setTimeout(() => document.getElementById('input-p1')?.focus(), 50);
+      }
+
+      // -------------------- [세계 시각 패널 (퍼즐 2 단서)] --------------------
+      else if (target === 'world-clocks') {
+        setLog('벽면 전광판 시각: SEOUL(09:00), LONDON(00:00), NEW YORK(19:00). 지점장 금고 매뉴얼과 연관되어 보입니다.');
+        openModal('🌐 해외 지점 표준시 전광판', `
+          <div class="grid grid-cols-3 gap-2 text-center font-mono-code">
+            <div class="p-3 rounded-xl bg-slate-900 border border-slate-700">
+              <p class="text-xs text-slate-400">SEOUL</p>
+              <p class="text-lg font-bold text-amber-400 mt-1">09:00</p>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-900 border border-slate-700">
+              <p class="text-xs text-slate-400">LONDON</p>
+              <p class="text-lg font-bold text-sky-400 mt-1">00:00</p>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-900 border border-slate-700">
+              <p class="text-xs text-slate-400">NEW YORK</p>
+              <p class="text-lg font-bold text-emerald-400 mt-1">19:00</p>
+            </div>
+          </div>
+          <p class="text-xs text-slate-400 text-center">지점장 책상의 매뉴얼 메모에서 이 시각들을 어떻게 조합하는지 확인하세요.</p>
+        `);
+      }
+
+      // -------------------- [퍼즐 2: 지점장 비밀 금고] --------------------
+      else if (target === 'manager-desk') {
+        if (!state.solved.p1_laser) {
+          applyTimePenalty();
+          setLog('⚠️ 경고! 레이저 방어막을 끄지 않고 책상에 접근해 경보 센서에 감지되었습니다! (-30초 페널티)');
+          return;
+        }
+        if (state.solved.p2_safe) {
+          setLog('지점장 비밀 금고는 이미 열려 있습니다. 획득한 [대금고실 설계도]를 확인해 중앙 에어록 격벽을 여세요.');
+          return;
+        }
+        openModal('🔐 ② 지점장 비밀 금고 — 4자리 PIN', `
+          <div class="space-y-4">
+            <div class="p-3.5 rounded-xl bg-slate-900 border border-amber-700/40 text-xs space-y-1.5">
+              <p class="text-amber-300 font-bold">[책상 위 금고 매뉴얼 메모]</p>
+              <p class="text-slate-300">• 첫째 자리: 지점 개설 연도 끝자리 (<span class="text-white font-bold">3</span>)</p>
+              <p class="text-slate-300">• 둘째 자리: 서울 시각(09시) - 1 = (<span class="text-white font-bold">8</span>)</p>
+              <p class="text-slate-300">• 셋째·넷째 자리: 뉴욕 전광판 시각의 시(Hour) 두 자리 (<span class="text-emerald-300 font-mono-code font-bold">19</span>)</p>
+            </div>
+            <div class="flex justify-center">
+              <input id="input-p2" type="text" maxlength="4" inputmode="numeric" placeholder="0000"
+                class="w-40 text-center text-2xl font-mono-code tracking-[0.35em] py-2.5 px-3 rounded-xl bg-slate-900 border border-slate-700 text-amber-400 focus:outline-none focus:border-amber-500" />
+            </div>
+            <p id="msg-p2" class="text-center text-xs text-red-400 min-h-[16px]"></p>
+            <button onclick="checkPuzzle2()" class="w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-slate-950 font-bold text-sm transition cursor-pointer">
+              비밀 금고 개방
+            </button>
+          </div>
+        `);
+        setTimeout(() => document.getElementById('input-p2')?.focus(), 50);
+      }
+
+      // -------------------- [퍼즐 3: 에어록 격벽 회로 돌파 -> 2구역 이동] --------------------
+      else if (target === 'airlock-door') {
+        if (state.solved.p3_airlock) {
+          switchRoom(1);
+          return;
+        }
+        if (!state.solved.p2_safe) {
+          setLog('에어록 제어 패널에 접근하려면 먼저 지점장 금고에서 [대금고실 설계도]를 확보해야 합니다.');
+          openModal('🚪 ③ 에어록 격벽 잠금 장치', `
+            <p class="text-sm text-slate-300 text-center py-2">
+              격벽 회로도를 알 수 없습니다. 먼저 오른쪽 <span class="text-amber-300 font-bold">[지점장 비밀 금고]</span>를 열어 설계도를 획득하세요.
+            </p>
+          `);
+          return;
+        }
+
+        openModal('⚙️ ③ 제2구역 연결 에어록 — 4자리 회로 코드', `
+          <div class="space-y-4">
+            <div class="p-3.5 rounded-xl bg-slate-900 border border-sky-700/50 text-xs space-y-1.5">
+              <p class="text-sky-300 font-bold">[획득한 대금고실 설계도 — 에어록 우회 코드]</p>
+              <p class="text-slate-300">설계도 하단에 적힌 4개의 회로 핀 번호: <span class="text-amber-300 font-mono-code font-bold text-sm">2 - 9 - 4 - 6</span></p>
+              <p class="text-slate-400">* 또한 설계도 뒷면에는 중앙 대금고의 힌트 번호 <span class="text-emerald-300 font-mono-code font-bold">[앞 3자리: 482]</span>가 적혀 있습니다!</p>
+            </div>
+            <div class="flex justify-center">
+              <input id="input-p3" type="text" maxlength="4" inputmode="numeric" placeholder="0000"
+                class="w-40 text-center text-2xl font-mono-code tracking-[0.35em] py-2.5 px-3 rounded-xl bg-slate-900 border border-slate-700 text-sky-400 focus:outline-none focus:border-sky-500" />
+            </div>
+            <p id="msg-p3" class="text-center text-xs text-red-400 min-h-[16px]"></p>
+            <button onclick="checkPuzzle3()" class="w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-sm transition cursor-pointer">
+              에어록 개방 및 제2구역 침투
+            </button>
+          </div>
+        `);
+        setTimeout(() => document.getElementById('input-p3')?.focus(), 50);
+      }
+
+      // -------------------- [퍼즐 4: 바닥 압력 센서 중량 보정] --------------------
+      else if (target === 'pressure-panel') {
+        if (state.solved.p4_sensor) {
+          setLog('바닥 압력 센서 보정이 완료되었습니다. 이제 중앙 대금고 다이얼에 접근할 수 있습니다.');
+          return;
+        }
+        openModal('⚖️ ④ 바닥 압력 센서 & 무게추 보정', `
+          <div class="space-y-4">
+            <div class="p-3.5 rounded-xl bg-slate-900 border border-slate-800 text-xs space-y-1.5 font-mono-code">
+              <p class="text-amber-400 font-bold">[압력 센서 밸런스 공식]</p>
+              <p class="text-slate-300">• 센서 정상 유지 기준 하중: <span class="text-white font-bold">2,000 kg</span></p>
+              <p class="text-slate-300">• 현재 팔레트 위 금괴 총 무게: 11상자 × 50kg = <span class="text-sky-300 font-bold">550 kg</span></p>
+              <p class="text-slate-400">• 계산: 2000 - 550 = 부족한 보정 무게추(kg)</p>
+            </div>
+            <div class="flex justify-center">
+              <input id="input-p4" type="text" maxlength="4" inputmode="numeric" placeholder="0000"
+                class="w-40 text-center text-2xl font-mono-code tracking-[0.3em] py-2.5 px-3 rounded-xl bg-slate-900 border border-slate-700 text-amber-400 focus:outline-none focus:border-amber-500" />
+            </div>
+            <p id="msg-p4" class="text-center text-xs text-red-400 min-h-[16px]"></p>
+            <button onclick="checkPuzzle4()" class="w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-slate-950 font-bold text-sm transition cursor-pointer">
+              무게추 보정값 적용
+            </button>
+          </div>
+        `);
+        setTimeout(() => document.getElementById('input-p4')?.focus(), 50);
+      }
+
+      // -------------------- [퍼즐 5: 중앙 대금고 6자리 다이얼] --------------------
+      else if (target === 'main-vault') {
+        if (!state.solved.p4_sensor) {
+          applyTimePenalty();
+          setLog('⚠️ 경고! 바닥 압력 센서를 보정하지 않고 금고에 접근해 진동 경보가 울렸습니다! (-30초 페널티)');
+          return;
+        }
+        if (state.solved.p5_vault) {
+          setLog('중앙 대금고 문이 이미 열려 있습니다! 획득한 [블루 다이아몬드 가방]을 들고 오른쪽 비상 환기구로 탈출하세요.');
+          return;
+        }
+        openModal('🏦 ⑤ 중앙 대금고 — 6자리 마스터 다이얼', `
+          <div class="space-y-4">
+            <div class="p-3.5 rounded-xl bg-slate-900 border border-amber-600/40 text-xs space-y-1.5">
+              <p class="text-amber-300 font-bold">[6자리 다이얼 조합 단서]</p>
+              <p class="text-slate-300">• 앞 3자리 (대금고실 설계도 기록): <span class="text-emerald-300 font-mono-code font-bold">482</span></p>
+              <p class="text-slate-300">• 뒤 3자리 (금고 문 각인: 블루 다이아몬드 보관함 번호): <span class="text-sky-300 font-mono-code font-bold">915</span></p>
+              <p class="text-slate-400">두 코드를 순서대로 이어 6자리 다이얼 번호를 입력하세요.</p>
+            </div>
+            <div class="flex justify-center">
+              <input id="input-p5" type="text" maxlength="6" inputmode="numeric" placeholder="000000"
+                class="w-52 text-center text-2xl font-mono-code tracking-[0.28em] py-2.5 px-3 rounded-xl bg-slate-900 border border-slate-700 text-amber-400 focus:outline-none focus:border-amber-500" />
+            </div>
+            <p id="msg-p5" class="text-center text-xs text-red-400 min-h-[16px]"></p>
+            <button onclick="checkPuzzle5()" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-600 to-yellow-600 hover:from-amber-500 hover:to-yellow-500 text-slate-950 font-black text-sm transition cursor-pointer">
+              중앙 대금고 다이얼 해제
+            </button>
+          </div>
+        `);
+        setTimeout(() => document.getElementById('input-p5')?.focus(), 50);
+      }
+
+      // -------------------- [퍼즐 6: 비상 환기구 최종 탈출] --------------------
+      else if (target === 'escape-vent') {
+        if (!state.solved.p5_vault) {
+          setLog('아직 중앙 대금고에서 [블루 다이아몬드 가방]을 회수하지 않았습니다! 빈손으로 탈출할 순 없습니다.');
+          openModal('🌀 ⑥ 비상 환기구 탈출 해치', `
+            <p class="text-sm text-slate-300 text-center py-2">
+              먼저 중앙의 <span class="text-amber-300 font-bold">[중앙 대금고]</span>를 열어 <span class="text-sky-300 font-bold">블루 다이아몬드</span>를 확보하세요!
+            </p>
+          `);
+          return;
+        }
+
+        openModal('🚁 ⑥ 비상 환기구 볼트 폭파 & 최종 탈출', `
+          <div class="space-y-4">
+            <div class="p-3.5 rounded-xl bg-red-950/35 border border-red-700/50 text-xs space-y-1.5">
+              <p class="text-red-300 font-bold">🚨 무음 경보 작동 중! 경찰 무전 스캐너 역순 교란 코드</p>
+              <p class="text-slate-300">테이블 위 스캐너에 포착된 경찰 긴급 주파수: <span class="text-sky-300 font-mono-code font-bold text-sm">0119</span></p>
+              <p class="text-slate-300">환기구 전자 잠금을 강제 개방하려면 이 4자리 숫자를 <span class="text-amber-300 font-bold underline">거꾸로(역순)</span> 입력하세요!</p>
+            </div>
+            <div class="flex justify-center">
+              <input id="input-p6" type="text" maxlength="4" inputmode="numeric" placeholder="0000"
+                class="w-40 text-center text-2xl font-mono-code tracking-[0.35em] py-2.5 px-3 rounded-xl bg-slate-900 border border-slate-700 text-emerald-400 focus:outline-none focus:border-emerald-500" />
+            </div>
+            <p id="msg-p6" class="text-center text-xs text-red-400 min-h-[16px]"></p>
+            <button onclick="checkPuzzle6()" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm transition cursor-pointer">
+              환기구 해치 개방 및 은행 탈출!
+            </button>
+          </div>
+        `);
+        setTimeout(() => document.getElementById('input-p6')?.focus(), 50);
+      }
+    }
+
+    /* =========================================================================
+       7. 6개 퍼즐 정답 검증 함수
+       ========================================================================= */
+    function checkPuzzle1() {
+      const val = (document.getElementById('input-p1')?.value || '').trim();
+      if (val === '0724') {
+        state.solved.p1_laser = true;
+        sfx.playSuccess();
+        document.getElementById('room1-laser-grid')?.classList.add('hidden');
+        giveItem({ id: 'keycard', name: '보안 카드키', icon: '💳', desc: '1구역 보안 데스크에서 획득한 출입 인증 카드.' });
+        updateProgressBadge();
+        closeModal();
+        setLog('① 레이저 차단 성공! 적외선 그리드가 꺼지고 [보안 카드키]를 획득했습니다. 이제 지점장 비밀 금고를 조사하세요.');
+      } else {
+        applyTimePenalty();
+        document.getElementById('msg-p1').textContent = '코드 불일치! (-30초) CAM-07과 CAM-24를 합친 0724를 입력하세요.';
+      }
+    }
+
+    function checkPuzzle2() {
+      const val = (document.getElementById('input-p2')?.value || '').trim();
+      if (val === '3819') {
+        state.solved.p2_safe = true;
+        sfx.playSuccess();
+        giveItem({ id: 'blueprint', name: '대금고실 설계도', icon: '📐', desc: '에어록 회로 코드(2946)와 대금고 앞 3자리(482)가 기록된 도면.' });
+        updateProgressBadge();
+        closeModal();
+        setLog('② 지점장 금고 개방! [대금고실 설계도]를 획득했습니다. 이제 중앙의 강철 에어록 문을 열어 2구역으로 진입하세요.');
+      } else {
+        applyTimePenalty();
+        document.getElementById('msg-p2').textContent = 'PIN 오류! (-30초) 매뉴얼 숫자를 조합한 3819를 입력하세요.';
+      }
+    }
+
+    function checkPuzzle3() {
+      const val = (document.getElementById('input-p3')?.value || '').trim();
+      if (val === '2946') {
+        state.solved.p3_airlock = true;
+        sfx.playHeavyVaultOpen();
+        updateProgressBadge();
+        closeModal();
+
+        // 방 1 -> 방 2 격벽 개방 트랜지션 연출
+        const trans = document.getElementById('airlock-transition');
+        trans.classList.remove('hidden');
+        setTimeout(() => {
+          trans.classList.add('hidden');
+          switchRoom(1);
+          setLog('③ 에어록 격벽 돌파 완료! 연결된 [제2구역: 지하 중앙 대금고실]에 도착했습니다. 먼저 왼쪽 압력 센서 제어반을 보정하세요.');
+        }, 1550);
+      } else {
+        applyTimePenalty();
+        document.getElementById('msg-p3').textContent = '회로 코드 오류! (-30초) 설계도에 적힌 2946을 입력하세요.';
+      }
+    }
+
+    function checkPuzzle4() {
+      const val = (document.getElementById('input-p4')?.value || '').trim();
+      if (val === '1450') {
+        state.solved.p4_sensor = true;
+        sfx.playSuccess();
+        document.getElementById('vault-floor-sensor')?.classList.add('hidden');
+        updateProgressBadge();
+        closeModal();
+        setLog('④ 압력 센서 보정 완료(1,450kg)! 바닥 경보가 해제되었습니다. 이제 거대한 [중앙 대금고] 다이얼을 돌릴 수 있습니다.');
+      } else {
+        applyTimePenalty();
+        document.getElementById('msg-p4').textContent = '하중 오차 발생! (-30초) 2000 - 550 = 1450을 입력하세요.';
+      }
+    }
+
+    function checkPuzzle5() {
+      const val = (document.getElementById('input-p5')?.value || '').trim();
+      if (val === '482915') {
+        state.solved.p5_vault = true;
+        sfx.playHeavyVaultOpen();
+        document.getElementById('main-vault-wheel')?.classList.add('vault-wheel-spin');
+        document.getElementById('scene-container')?.classList.add('siren-active');
+        giveItem({ id: 'diamond', name: '블루 다이아몬드', icon: '💎', desc: '중앙은행 최심부 금고에서 탈취한 최고급 블루 다이아몬드.' });
+        updateProgressBadge();
+        closeModal();
+        setLog('⑤ 대금고 개방 및 [블루 다이아몬드] 탈취 성공! 무음 경보가 울리기 시작했습니다! 오른쪽 [비상 환기구]를 열어 탈출하세요!');
+      } else {
+        applyTimePenalty();
+        document.getElementById('msg-p5').textContent = '다이얼 불일치! (-30초) 설계도(482) + 보관함(915) = 482915를 입력하세요.';
+      }
+    }
+
+    function checkPuzzle6() {
+      const val = (document.getElementById('input-p6')?.value || '').trim();
+      if (val === '9110') {
+        state.solved.p6_escape = true;
+        clearInterval(state.timerId);
+        sfx.playSuccess();
+        updateProgressBadge();
+        closeModal();
+
+        // 등급 산정 (남은 시간 및 힌트 사용 기준)
+        let rank = 'S';
+        if (state.remainingSec < 900 || state.hintsUsed >= 3) rank = 'B';
+        else if (state.remainingSec < 1350 || state.hintsUsed >= 1) rank = 'A';
+
+        document.getElementById('result-time-left').textContent = formatMMSS(state.remainingSec);
+        document.getElementById('result-rank').textContent = rank;
+        document.getElementById('result-hints').textContent = `${state.hintsUsed}회`;
+        document.getElementById('success-modal').classList.remove('hidden');
+      } else {
+        applyTimePenalty();
+        document.getElementById('msg-p6').textContent = '주파수 교란 실패! (-30초) 0119를 거꾸로 뒤집은 9110을 입력하세요.';
+      }
+    }
+
+    /* =========================================================================
+       8. 단계별 작전 힌트 & 초기화 바인딩
+       ========================================================================= */
+    function showNextHint() {
+      state.hintsUsed++;
+      document.getElementById('hint-used-count').textContent = state.hintsUsed;
+      sfx.playBeep(960, 0.08);
+
+      const hints = [
+        { done: state.solved.p1_laser, title: '💡 1단계 힌트 (레이저 차단)', text: '왼쪽 보안 모니터에서 사각지대(BLIND)로 표시된 두 카메라 번호 CAM-07과 CAM-24를 이어 붙인 0724 를 입력하세요.' },
+        { done: state.solved.p2_safe, title: '💡 2단계 힌트 (지점장 금고)', text: '매뉴얼의 숫자(3, 8)와 뉴욕 전광판 시각(19)을 조합한 3819 를 금고에 입력하세요.' },
+        { done: state.solved.p3_airlock, title: '💡 3단계 힌트 (에어록 개방)', text: '금고에서 얻은 대금고실 설계도의 회로 번호 2946 을 중앙 에어록 문에 입력하면 2구역으로 이동합니다.' },
+        { done: state.solved.p4_sensor, title: '💡 4단계 힌트 (바닥 압력 센서)', text: '기준 하중 2,000kg에서 금괴 무게 550kg을 뺀 값인 1450 을 압력 센서 제어반에 입력하세요.' },
+        { done: state.solved.p5_vault, title: '💡 5단계 힌트 (중앙 대금고 다이얼)', text: '설계도에 적힌 앞 3자리(482)와 다이아몬드 보관함 번호(915)를 합친 482915 를 대금고 다이얼에 입력하세요.' },
+        { done: state.solved.p6_escape, title: '💡 6단계 힌트 (비상 환기구 탈출)', text: '무전 스캐너 주파수 0119 를 거꾸로 뒤집은 9110 을 오른쪽 상단 비상 환기구에 입력하면 탈출합니다!' }
+      ];
+
+      const currentHint = hints.find(h => !h.done) || hints[5];
+      openModal(currentHint.title, `
+        <div class="p-4 rounded-xl bg-sky-950/35 border border-sky-700/50 text-sm text-slate-200 leading-relaxed">
+          ${currentHint.text}
+        </div>
+      `);
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      renderInventory();
+
+      document.getElementById('start-heist-btn').addEventListener('click', () => {
+        sfx.init();
+        sfx.playSuccess();
+        document.getElementById('intro-modal').classList.add('hidden');
+        state.timerId = setInterval(() => {
+          state.remainingSec--;
+          updateTimerUI();
+          if (state.remainingSec <= 0) {
+            triggerGameOver();
+          }
+        }, 1000);
+      });
+
+      document.getElementById('sound-toggle-btn').addEventListener('click', () => {
+        const on = sfx.toggle();
+        document.getElementById('sound-icon').textContent = on ? '🔊' : '🔇';
+        const lbl = document.getElementById('sound-label');
+        lbl.textContent = on ? 'ON' : 'OFF';
+        lbl.className = on ? 'text-emerald-400' : 'text-slate-500';
+      });
+
+      document.getElementById('hint-btn').addEventListener('click', showNextHint);
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          if (document.getElementById('input-p1')) checkPuzzle1();
+          else if (document.getElementById('input-p2')) checkPuzzle2();
+          else if (document.getElementById('input-p3')) checkPuzzle3();
+          else if (document.getElementById('input-p4')) checkPuzzle4();
+          else if (document.getElementById('input-p5')) checkPuzzle5();
+          else if (document.getElementById('input-p6')) checkPuzzle6();
+        } else if (e.key === 'Escape') {
+          closeModal();
+        }
+      });
+    });
+  </script>
+</body>
+</html>
